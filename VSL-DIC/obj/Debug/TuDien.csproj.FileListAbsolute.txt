@@ -1,0 +1,9 @@
+D:\my documents\visual studio 2013\Projects\TuDien\bin\Debug\Dictionary Sign Language.exe
+D:\my documents\visual studio 2013\Projects\TuDien\bin\Debug\Dictionary Sign Language.pdb
+D:\my documents\visual studio 2013\Projects\TuDien\obj\Debug\TuDien.Form1.resources
+D:\my documents\visual studio 2013\Projects\TuDien\obj\Debug\TuDien.frmAdd.resources
+D:\my documents\visual studio 2013\Projects\TuDien\obj\Debug\TuDien.Properties.Resources.resources
+D:\my documents\visual studio 2013\Projects\TuDien\obj\Debug\TuDien.csproj.GenerateResource.cache
+D:\my documents\visual studio 2013\Projects\TuDien\obj\Debug\TuDien.csproj.CoreCompileInputs.cache
+D:\my documents\visual studio 2013\Projects\TuDien\obj\Debug\Dictionary Sign Language.exe
+D:\my documents\visual studio 2013\Projects\TuDien\obj\Debug\Dictionary Sign Language.pdb

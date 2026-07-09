@@ -1,0 +1,48 @@
+services:
+  vncorenlp:
+    build:
+      context: ./spoken-to-signed-translation/assets/vsl_lexicon/VnCoreNLP
+    container_name: sign-translate-vncorenlp
+    ports:
+      - "8000:8000"
+    environment:
+      VNCORENLP_MODEL_DIR: /app
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    restart: unless-stopped
+
+  translation:
+    build:
+      context: ./spoken-to-signed-translation
+    container_name: sign-translate-translation
+    ports:
+      - "5000:5000"
+    environment:
+      VNCORENLP_API_URL: http://vncorenlp:8000
+    depends_on:
+      vncorenlp:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./translate
+    container_name: sign-translate-frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      translation:
+        condition: service_healthy
+      vncorenlp:
+        condition: service_healthy
+    restart: unless-stopped

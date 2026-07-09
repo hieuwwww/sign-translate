@@ -1,0 +1,17 @@
+{
+	"folders": [
+		{
+			"path": "pose"
+		},
+		{
+			"path": "spoken-to-signed-translation"
+		},
+		{
+			"path": "translate"
+		},
+		{
+			"path": "VSL-DIC"
+		}
+	],
+	"settings": {}
+}
