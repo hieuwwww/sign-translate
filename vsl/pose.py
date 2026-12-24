@@ -57,6 +57,17 @@ def _extract(source: Path, dest: Path) -> Pose:
     return _read(dest)
 
 
+def _frame(pose: Pose) -> None:
+    """Fit every visible point with one translation, so the camera never follows a hand."""
+    xy = pose.body.data[..., :2]
+    visible = np.ma.getdata(xy)[pose.body.confidence > 0]
+    low, high = visible.min(axis=0), visible.max(axis=0)
+    dimensions = pose.header.dimensions
+    size = max(dimensions.width, dimensions.height, math.ceil(max(high - low)) + 32)
+    xy += (size - high - low) / 2
+    dimensions.width = dimensions.height = size
+
+
 def _encode(result: dict, path: Path) -> dict:
     poses = []
     for idx, (label, source) in enumerate(zip(result['labels'], result['files'], strict=True)):
@@ -69,6 +80,8 @@ def _encode(result: dict, path: Path) -> dict:
         # The library prints progress. Keep stdout a single JSON document for CLI clients.
         with redirect_stdout(sys.stderr):
             joined = concatenate_poses(poses)
+        validate(joined)
+        _frame(joined)
         with path.open('wb') as stream:
             joined.write(stream)
         checked = _read(path)
@@ -80,7 +93,8 @@ def _encode(result: dict, path: Path) -> dict:
     if source:
         versions['spoken-to-signed-commit'] = json.loads(source).get('vcs_info', {}).get('commit_id')
     return dict(result, attribution=video.VISIGN_CREDIT, versions=versions,
-                transformation='Trích MediaPipe từng clip; chuẩn hóa, cắt và ghép mượt bằng spoken-to-signed.',
+                transformation='Trích MediaPipe từng clip; chuẩn hóa, cắt và ghép mượt bằng '
+                               'spoken-to-signed; căn toàn bộ chuyển động trong một khung vuông.',
                 frames=len(checked.body.data), fps=checked.body.fps)
 
 

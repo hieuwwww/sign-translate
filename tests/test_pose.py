@@ -88,7 +88,7 @@ def sample(marker, fault=None):
     data = np.zeros((*shape, 3), dtype=np.float32)
     conf = np.ones(shape, dtype=np.float32)
     for side, x in [('LEFT', 100), ('RIGHT', 300)]:
-        for point, y in [('SHOULDER', 150), ('HIP', 350), ('ELBOW', 200), ('WRIST', 80)]:
+        for point, y in [('SHOULDER', 150), ('HIP', 450), ('ELBOW', 200), ('WRIST', 80)]:
             data[:, 0, header.get_point_index('POSE_LANDMARKS', f'{side}_{point}'), :2] = x, y
         if fault == 'no hands':
             start = header.get_point_index(f'{side}_HAND_LANDMARKS', 'WRIST')
@@ -147,6 +147,24 @@ class PoseExportTests(PoseCase):
         self.assertEqual(meta['fps'], 30)
         for name in ['mediapipe', 'spoken-to-signed', 'pose-format']:
             self.assertTrue(meta['versions'][name])
+
+    def test_viewer_keeps_hands_and_torso_inside_one_fixed_frame(self):
+        from pose_format import Pose
+
+        code, _, stderr = self.export()
+        self.assertEqual(code, 0, stderr)
+        pose = Pose.read(self.out.read_bytes())
+        visible = pose.body.data[pose.body.confidence > 0, :2]
+        self.assertGreater(visible.min(), 0)
+        self.assertLess(visible.max(), pose.header.dimensions.width)
+        # The actor's proportions must survive the single viewport adjustment.
+        def point(name):
+            index = pose.header.get_point_index('POSE_LANDMARKS', name)
+            return pose.body.data[0, 0, index]
+
+        shoulder = point('LEFT_SHOULDER')
+        self.assertAlmostEqual(1.5 * (point('RIGHT_SHOULDER')[0] - shoulder[0]),
+                               point('LEFT_HIP')[1] - shoulder[1], places=3)
 
     def test_bad_pose_blocks_whole_sentence(self):
         for fault in ['truncated', 'version', 'empty', 'fps', 'nan', 'confidence', 'no hands']:
