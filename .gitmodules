@@ -1,0 +1,4 @@
+[submodule "frontend"]
+	path = frontend
+	url = https://github.com/hieuwwww/sign-translate-ui.git
+	shallow = true
