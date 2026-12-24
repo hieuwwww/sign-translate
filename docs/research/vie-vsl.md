@@ -70,12 +70,19 @@ Cách dùng [bảng Thái Nguyên](visign-thai-nguyen.csv):
    Tham chiếu câu theo số dòng **từ 1** trong bản `f57558c` của `Parallel-Corpus-Vie-VSL`; `|` phân cách các dòng có cùng chuỗi.[224]
 2. Giữ nguyên `thu_muc_nguoi_ky` là `S010` hoặc `S010_1`, tách `thu_tu_thu_muc` theo khoảng trắng và giữ nguyên dấu và `_`. Với mỗi mục `F` và thư mục `S`, tra `ViSign-v1/{F}/region_03/{S}/front/{F}_region_03_{S}.mp4`.[132]
    Ưu tiên `S010` nếu đủ cả chuỗi, nếu thiếu dùng toàn bộ chuỗi từ `S010_1`.
-3. Đã đối chiếu tên tệp trong ZIP cho 140 chuỗi. Đã tải riêng và giải mã bằng FFmpeg **sáu** MP4 của `S010`: `MẮT` 47 khung, `TÔI` 40, `ĐAU` 48, `BIẾT` 48, `KHÔNG` 39 và `KHÔNG_BIẾT` 28; đều H.264, 1920×1080, 30 fps.[132]
+3. Đợt khảo sát ban đầu giải mã sáu MP4 của `S010`: `MẮT` 47 khung, `TÔI` 40, `ĐAU` 48, `BIẾT` 48, `KHÔNG` 39 và `KHÔNG_BIẾT` 28; đều H.264, 1920×1080, 30 fps.[132]
+
+**Kết quả chạy [CLI](../../README.md):** FFmpeg đã giải mã **94/94** clip cần cho 140 chuỗi, tổng cộng 4.583 khung hình.[132]
+Trong 178 dòng, công cụ cách ly dòng 4202; 177 dòng còn lại tương ứng **158 câu tra cứu khác nhau** sau chuẩn hóa.[216][217]
+Đây là số câu có thể xem mẫu ghép. Chưa có câu ký liền được duyệt trong lần đo này.
 
 | Dòng | Tiếng Việt | Thứ tự nhãn trong corpus | Kiểm tra được |
 |---|---|---|---|
-| 316 | Mắt tôi bị đau. | MẮT TÔI ĐAU | Đủ ba clip rời cùng thư mục người ký.[216][217][132] |
-| 281 | Tôi không biết. | TÔI BIẾT KHÔNG | Đủ ba clip rời cùng thư mục người ký.[216][217][132] |
+| 316 | Mắt tôi bị đau. | MẮT TÔI ĐAU | MP4 ghép đủ 135 khung, 4,50 giây.[216][217][132] |
+| 281, 5361 | Tôi không biết. | TÔI BIẾT KHÔNG | MP4 ghép đủ 127 khung, khoảng 4,23 giây.[216][217][132] |
+
+**Giới hạn hình ảnh:** ở clip gốc `S010/front` của `MẮT`, vùng mặt đã bị làm mờ và che một phần ngón tay khi tay đưa lên mắt (quan sát tại khung 23, đếm từ 0).[132]
+Khi duyệt câu này, cần thêm mẫu rõ vị trí tay so với mắt. Không thể dùng hình đã làm mờ để xác nhận nét mặt của người ký.
 
 **Vì sao cần giữ câu nguồn?** Dòng 281 “Tôi không biết.” và dòng 5596 “Tôi không biết à?” có cùng chuỗi `TÔI BIẾT KHÔNG` sau khi bỏ dấu câu, nhưng cây đích phân biệt câu kể và câu hỏi (`S` và `SQ`).[216][217][219]
 Ngay trong thư mục `S010` có cả mục 197 `KHÔNG_BIẾT` (tiếng Anh: *Don't know*) và hai mục rời `BIẾT`, `KHÔNG`.[132]
