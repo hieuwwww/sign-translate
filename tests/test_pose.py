@@ -105,7 +105,6 @@ class PublicationTests(PoseCase):
     def test_rollback_preserves_replacement_at_cleanup(self):
         replacement = self.out.parent / 'next.json'
         replacement.write_bytes(b'new owner')
-        unlink, rename = os.unlink, os.rename
 
         def concurrent_change(operation):
             def change(path, *args, **kwargs):
@@ -114,7 +113,9 @@ class PublicationTests(PoseCase):
                 return operation(path, *args, **kwargs)
             return change
 
-        with patch('os.unlink', concurrent_change(unlink)), patch('os.rename', concurrent_change(rename)):
+        # Python 3.10's pathlib caches os.rename and os.unlink at import time.
+        with patch.object(Path, 'unlink', concurrent_change(Path.unlink)), \
+                patch.object(Path, 'rename', concurrent_change(Path.rename)):
             with self.assertRaises(FileExistsError):
                 self.publish(lambda: self.out.write_bytes(b'other preview'))
         self.assertTrue(self.meta.exists())
@@ -132,18 +133,19 @@ class PublicationTests(PoseCase):
         self.assertEqual(json.loads(self.meta.read_bytes()), {'id': 316})
 
     def test_rollback_keeps_both_versions_if_restore_would_overwrite(self):
-        rename = os.rename
+        rename = Path.rename
 
         def compete(src, dest):
-            rename(src, dest)
+            moved = rename(src, dest)
             if src == self.meta:
                 self.meta.write_bytes(b'newer')
+            return moved
 
         def edit():
             self.meta.write_bytes(b'edited')
             self.out.write_bytes(b'other preview')
 
-        with patch('os.rename', compete), self.assertRaises(OSError) as error:
+        with patch.object(Path, 'rename', compete), self.assertRaises(OSError) as error:
             self.publish(edit)
         self.assertTrue(self.meta.exists())
         self.assertEqual(self.meta.read_bytes(), b'newer')
