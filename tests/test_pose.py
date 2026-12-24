@@ -75,6 +75,83 @@ class PoseCommandTests(PoseCase):
         self.assertEqual(movie.read_bytes(), b'other writer')
 
 
+class PublicationTests(PoseCase):
+    def publish(self, before_preview):
+        link = os.link
+
+        def race(source, dest, **kwargs):
+            if dest == self.out:
+                before_preview()
+            link(source, dest, **kwargs)
+
+        def encode(result, path):
+            path.write_bytes(b'preview')
+            return result
+
+        with patch('os.link', race):
+            video.publish({'id': 316}, self.out, encode)
+
+    def test_rollback_preserves_in_place_edits(self):
+        def edit():
+            self.meta.write_bytes(b'edited in place')
+            self.out.write_bytes(b'other preview')
+
+        with self.assertRaises(FileExistsError):
+            self.publish(edit)
+        self.assertTrue(self.meta.exists())
+        self.assertEqual(self.meta.read_bytes(), b'edited in place')
+        self.assertEqual(self.out.read_bytes(), b'other preview')
+
+    def test_rollback_preserves_replacement_at_cleanup(self):
+        replacement = self.out.parent / 'next.json'
+        replacement.write_bytes(b'new owner')
+        unlink, rename = os.unlink, os.rename
+
+        def concurrent_change(operation):
+            def change(path, *args, **kwargs):
+                if path == self.meta and replacement.exists():
+                    replacement.replace(self.meta)
+                return operation(path, *args, **kwargs)
+            return change
+
+        with patch('os.unlink', concurrent_change(unlink)), patch('os.rename', concurrent_change(rename)):
+            with self.assertRaises(FileExistsError):
+                self.publish(lambda: self.out.write_bytes(b'other preview'))
+        self.assertTrue(self.meta.exists())
+        self.assertEqual(self.meta.read_bytes(), b'new owner')
+
+    def test_interrupted_publication_can_be_retried(self):
+        def interrupt():
+            raise KeyboardInterrupt
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.publish(interrupt)
+        self.assertFalse(self.meta.exists() or self.out.exists())
+        self.publish(lambda: None)
+        self.assertEqual(self.out.read_bytes(), b'preview')
+        self.assertEqual(json.loads(self.meta.read_bytes()), {'id': 316})
+
+    def test_rollback_keeps_both_versions_if_restore_would_overwrite(self):
+        rename = os.rename
+
+        def compete(src, dest):
+            rename(src, dest)
+            if src == self.meta:
+                self.meta.write_bytes(b'newer')
+
+        def edit():
+            self.meta.write_bytes(b'edited')
+            self.out.write_bytes(b'other preview')
+
+        with patch('os.rename', compete), self.assertRaises(OSError) as error:
+            self.publish(edit)
+        self.assertTrue(self.meta.exists())
+        self.assertEqual(self.meta.read_bytes(), b'newer')
+        recovered, = self.meta.parent.glob('*/' + self.meta.name)
+        self.assertIn(str(recovered), str(error.exception))
+        self.assertEqual(recovered.read_bytes(), b'edited')
+
+
 def sample(marker, fault=None):
     """A MediaPipe skeleton with raised wrists and a distinct face position per sign."""
     import numpy as np

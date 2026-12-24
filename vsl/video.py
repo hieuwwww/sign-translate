@@ -8,7 +8,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 
 VISIGN_CREDIT = (
     'ViSign-V1 (2026), Hoang Diep Nguyen, Thanh Dat Nguyen, The Hung Nguyen, '
@@ -112,6 +112,33 @@ def render(result: dict, output: Path) -> None:
     publish(result, output, _encode)
 
 
+def _rollback_metadata(sidecar: Path, metadata: Path, original: bytes) -> None:
+    # Never unlink a public name after inspecting it: another writer can swap it.
+    # Claim the entry atomically, then inspect it in a private recovery directory.
+    owner = metadata.stat()
+    try:
+        if not os.path.samestat(owner, sidecar.lstat()):
+            return
+    except FileNotFoundError:
+        return
+    recovery = Path(mkdtemp(prefix='.vsl-recovery-', dir=sidecar.parent))
+    held = recovery / sidecar.name
+    try:
+        try:
+            sidecar.rename(held)
+        except FileNotFoundError:
+            return
+        if not os.path.samestat(owner, held.lstat()) or held.read_bytes() != original:
+            try:
+                os.link(held, sidecar, follow_symlinks=False)
+            except OSError as exc:
+                raise OSError(f'Không thể khôi phục {sidecar}; bản tranh chấp ở {held}') from exc
+        held.unlink()
+    finally:
+        with suppress(OSError):  # Keep contested entries if restoration failed.
+            recovery.rmdir()
+
+
 def publish(result: dict, output: Path, encode: Callable[[dict, Path], dict]) -> None:
     """Build a preview and provenance together before claiming either final name."""
     sidecar = output.with_suffix('.json')
@@ -123,14 +150,18 @@ def publish(result: dict, output: Path, encode: Callable[[dict, Path], dict]) ->
         preview = Path(folder) / ('preview' + output.suffix.lower())
         metadata = Path(folder) / 'source.json'
         evidence = encode(result, preview)
-        text = json.dumps(evidence, ensure_ascii=False, indent=2, allow_nan=False)
-        metadata.write_text(text + '\n', encoding='utf-8')
+        payload = (json.dumps(evidence, ensure_ascii=False, indent=2, allow_nan=False) + '\n').encode()
+        metadata.write_bytes(payload)
         # Same-filesystem links publish only finished files and fail if a name is taken.
         os.link(metadata, sidecar)
         try:
             os.link(preview, output)
-        except OSError:
-            with suppress(FileNotFoundError):
-                if os.path.samestat(metadata.stat(), sidecar.lstat()):
-                    sidecar.unlink()
+        except BaseException:
+            # An interrupt can also arrive just after the second link succeeded.
+            try:
+                published = os.path.samestat(preview.stat(), output.lstat())
+            except FileNotFoundError:
+                published = False
+            if not published:
+                _rollback_metadata(sidecar, metadata, payload)
             raise
