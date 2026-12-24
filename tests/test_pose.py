@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -100,6 +101,8 @@ def sample(marker, fault=None):
     body = NumPyPoseBody(0 if fault == 'fps' else 30, data, conf)
     buffer = io.BytesIO()
     Pose(header, body).write(buffer)
+    if fault == 'version':
+        return struct.pack('<f', 1.0) + buffer.getvalue()[4:]
     return buffer.getvalue()[:-5] if fault == 'truncated' else buffer.getvalue()
 
 
@@ -146,7 +149,7 @@ class PoseExportTests(PoseCase):
             self.assertTrue(meta['versions'][name])
 
     def test_bad_pose_blocks_whole_sentence(self):
-        for fault in ['truncated', 'empty', 'fps', 'nan', 'confidence', 'no hands']:
+        for fault in ['truncated', 'version', 'empty', 'fps', 'nan', 'confidence', 'no hands']:
             with self.subTest(fault=fault):
                 code, _, stderr = self.export(fault)
                 self.assertEqual(code, 2, stderr)

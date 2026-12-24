@@ -41,7 +41,7 @@ def validate(pose: Pose) -> None:
 def _read(path: Path) -> Pose:
     try:
         pose = Pose.read(path.read_bytes())
-    except (TypeError, ValueError, struct.error, IndexError, EOFError) as exc:
+    except (TypeError, ValueError, struct.error, IndexError, EOFError, NotImplementedError) as exc:
         raise ValueError(f'Tệp pose không đọc được: {exc}') from exc
     validate(pose)
     return pose
