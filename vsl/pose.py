@@ -51,8 +51,7 @@ def validate(pose: Pose) -> None:
         raise ValueError('Không phát hiện bàn tay')
 
 
-def _read(path: Path, expected: Pose | None = None) -> Pose:
-    payload = path.read_bytes()
+def decode(payload: bytes, expected: Pose | None = None) -> Pose:
     try:
         pose = Pose.read(payload)
     except (TypeError, ValueError, struct.error, IndexError, EOFError, NotImplementedError) as exc:
@@ -71,14 +70,26 @@ def _read(path: Path, expected: Pose | None = None) -> Pose:
     return pose
 
 
-def _extract(source: Path, dest: Path) -> Pose:
+def extract(source: Path, dest: Path) -> Pose:
     # Use the executable from the same environment, even without activating the venv.
     executable = Path(sysconfig.get_path('scripts')) / 'video_to_pose'
     proc = subprocess.run([str(executable), '--format', 'mediapipe', '-i', str(source.resolve()),
                            '-o', str(dest)], capture_output=True, timeout=300)
     if proc.returncode:
         raise ValueError('Không thể trích pose: ' + proc.stderr.decode(errors='replace')[-500:])
-    return _read(dest)
+    return decode(dest.read_bytes())
+
+
+def signing_span(item: Pose) -> tuple[int, int]:
+    start, end = active_signing_span(item)
+    # The stitcher can cut into both outer 30% windows. Require real hand
+    # detections in the interior, before it interpolates gaps. Five frames
+    # after the duration cap allow two to survive both cuts.
+    margin = math.ceil(0.3 * (end - start))
+    interior = _hand_frames(item)[start + margin:end - margin]
+    if round(MAX_SIGN_SECONDS * item.body.fps) < 5 or np.count_nonzero(interior) < 2:
+        raise ValueError('Không đủ khung hình có bàn tay để ghép ký hiệu')
+    return start, end
 
 
 def _frame(pose: Pose) -> None:
@@ -97,18 +108,9 @@ def _encode(result: dict, path: Path) -> dict:
     spans = []
     for idx, (label, source) in enumerate(zip(result['labels'], result['files'], strict=True)):
         try:
-            pose = _extract(Path(source), path.parent / f'{idx}.pose')
-            start, end = active_signing_span(pose)
-            # The stitcher can cut into both outer 30% windows. Require real
-            # hand detections in the interior, before it interpolates gaps.
-            margin = math.ceil(0.3 * (end - start))
-            interior = _hand_frames(pose)[start + margin:end - margin]
-            # After the duration cap, five frames allow two to survive both cuts
-            # (at most one frame off the start and two off the end at length 5).
-            if round(MAX_SIGN_SECONDS * pose.body.fps) < 5 or np.count_nonzero(interior) < 2:
-                raise ValueError('Không đủ khung hình có bàn tay để ghép ký hiệu')
+            pose = extract(Path(source), path.parent / f'{idx}.pose')
+            spans.append(signing_span(pose))
             poses.append(pose)
-            spans.append((start, end))
         except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
             raise ValueError(f'{label}: {exc}') from exc
 
@@ -120,7 +122,7 @@ def _encode(result: dict, path: Path) -> dict:
         _frame(joined)
         with path.open('wb') as stream:
             joined.write(stream)
-        checked = _read(path, joined)
+        checked = decode(path.read_bytes(), joined)
     except (OSError, ValueError, IndexError, ArithmeticError, struct.error) as exc:
         raise ValueError(f'Lỗi ghép pose: {exc}') from exc
 

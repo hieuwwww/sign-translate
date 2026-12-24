@@ -19,10 +19,11 @@ def arguments():
     cli = argparse.ArgumentParser(prog='python3 -m vsl', description='Xem thử ký hiệu Thái Nguyên')
     commands = cli.add_subparsers(dest='command', required=True)
     prepare = commands.add_parser('prepare', help='Tải phần còn thiếu và kiểm tra kho mẫu')
+    prepare_poses = commands.add_parser('prepare-poses', help='Trích và kiểm tra từ điển pose cục bộ')
     review = commands.add_parser('review', help='Xuất hàng đợi duyệt và ưu tiên xin mẫu')
     lookup = commands.add_parser('lookup', help='Tra nguyên câu tiếng Việt')
     pose = commands.add_parser('pose', help='Xuất khung xương từ các clip ký hiệu rời')
-    for command in (prepare, review, lookup, pose):
+    for command in (prepare, prepare_poses, review, lookup, pose):
         command.add_argument('--data', type=Path, default=Path('.vsl'), help='Thư mục bộ đệm')
     for command in (review, lookup):
         command.add_argument('--news', type=Path, help='Bảng CSV chứa mẫu ký liền cục bộ')
@@ -55,6 +56,15 @@ def run(args) -> int:
         issues = {name: issue for name, issue in state.items() if issue}
         emit({'data': str(root), 'valid_clips': len(state) - len(issues), 'issues': issues})
         return 2 if issues else 0
+
+    if args.command == 'prepare-poses':
+        try:
+            from . import lexicon
+        except ImportError as exc:
+            raise ValueError(f'Cần môi trường pose: uv sync --locked --python 3.11 ({exc})') from exc
+        report = lexicon.prepare(root)
+        emit(report)
+        return 2 if report['issues'] else 0
 
     rows = _candidates(root, getattr(args, 'news', None), getattr(args, 'text', None))
     if args.command == 'review':
