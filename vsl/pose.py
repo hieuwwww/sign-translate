@@ -16,8 +16,22 @@ from pose_format import Pose
 from pose_format.pose_header import PoseHeader
 from pose_format.utils.holistic import holistic_components
 from spoken_to_signed.gloss_to_pose import concatenate_poses
+from spoken_to_signed.gloss_to_pose.concatenate import active_signing_span
 
 from . import video
+
+MAX_SIGN_SECONDS = 0.8
+
+
+def _hand_frames(pose: Pose) -> np.ndarray:
+    detected = np.zeros(len(pose.body), dtype=bool)
+    start = 0
+    for component in pose.header.components:
+        end = start + len(component.points)
+        if component.name in ('LEFT_HAND_LANDMARKS', 'RIGHT_HAND_LANDMARKS'):
+            detected |= (pose.body.confidence[:, :, start:end] > 0).any(axis=(1, 2))
+        start = end
+    return detected
 
 
 def validate(pose: Pose) -> None:
@@ -33,14 +47,8 @@ def validate(pose: Pose) -> None:
         raise ValueError('Điểm pose hoặc độ tin cậy không hữu hạn')
     if (confidence < 0).any() or (confidence > 1).any():
         raise ValueError('Độ tin cậy ngoài khoảng [0, 1]')
-    start = 0
-    for component in pose.header.components:
-        end = start + len(component.points)
-        if component.name in ('LEFT_HAND_LANDMARKS', 'RIGHT_HAND_LANDMARKS'):
-            if (confidence[:, :, start:end] > 0).any():
-                return
-        start = end
-    raise ValueError('Không phát hiện bàn tay')
+    if not _hand_frames(pose).any():
+        raise ValueError('Không phát hiện bàn tay')
 
 
 def _read(path: Path, expected: Pose | None = None) -> Pose:
@@ -86,16 +94,28 @@ def _frame(pose: Pose) -> None:
 
 def _encode(result: dict, path: Path) -> dict:
     poses = []
+    spans = []
     for idx, (label, source) in enumerate(zip(result['labels'], result['files'], strict=True)):
         try:
-            poses.append(_extract(Path(source), path.parent / f'{idx}.pose'))
+            pose = _extract(Path(source), path.parent / f'{idx}.pose')
+            start, end = active_signing_span(pose)
+            # The stitcher can cut into both outer 30% windows. Require real
+            # hand detections in the interior, before it interpolates gaps.
+            margin = math.ceil(0.3 * (end - start))
+            interior = _hand_frames(pose)[start + margin:end - margin]
+            # After the duration cap, five frames allow two to survive both cuts
+            # (at most one frame off the start and two off the end at length 5).
+            if round(MAX_SIGN_SECONDS * pose.body.fps) < 5 or np.count_nonzero(interior) < 2:
+                raise ValueError('Không đủ khung hình có bàn tay để ghép ký hiệu')
+            poses.append(pose)
+            spans.append((start, end))
         except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
             raise ValueError(f'{label}: {exc}') from exc
 
     try:
         # The library prints progress. Keep stdout a single JSON document for CLI clients.
         with redirect_stdout(sys.stderr):
-            joined = concatenate_poses(poses)
+            joined = concatenate_poses(poses, signing_spans=spans, max_sign_seconds=MAX_SIGN_SECONDS)
         validate(joined)
         _frame(joined)
         with path.open('wb') as stream:

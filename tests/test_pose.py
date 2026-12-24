@@ -179,7 +179,22 @@ def sample(marker, fault=None):
         conf[0, 0, 0] = -0.1
     if fault == 'overconfident':
         conf[0, 0, 0] = 1.5
-    body = NumPyPoseBody(0 if fault == 'fps' else 30, data, conf)
+    if fault == 'single frame':
+        conf[:] = 0
+        conf[10] = 1
+    if fault == 'short span':
+        for side in ['LEFT', 'RIGHT']:
+            wrist = header.get_point_index('POSE_LANDMARKS', f'{side}_WRIST')
+            conf[:, 0, wrist] = 0
+            conf[10, 0, wrist] = 1
+    if fault == 'hands outside span':
+        for side in ['LEFT', 'RIGHT']:
+            wrist = header.get_point_index('POSE_LANDMARKS', f'{side}_WRIST')
+            conf[:5, 0, wrist] = conf[15:, 0, wrist] = 0
+            start = header.get_point_index(f'{side}_HAND_LANDMARKS', 'WRIST')
+            conf[5:15, 0, start:start + 21] = 0
+    fps = {'fps': 0, 'capped to one frame': 1}.get(fault, 30)
+    body = NumPyPoseBody(fps, data, conf)
     buffer = io.BytesIO()
     Pose(header, body).write(buffer)
     if fault == 'version':
@@ -255,7 +270,8 @@ class PoseExportTests(PoseCase):
 
     def test_bad_pose_blocks_whole_sentence(self):
         for fault in ['truncated', 'version', 'empty', 'fps', 'nan', 'confidence', 'no hands',
-                      'negative', 'overconfident', 'component', 'point', 'trailing']:
+                      'negative', 'overconfident', 'component', 'point', 'trailing',
+                      'single frame', 'short span', 'hands outside span', 'capped to one frame']:
             with self.subTest(fault=fault):
                 self.out = self.out.with_name(f'{fault}.pose')
                 self.meta = self.out.with_suffix('.json')
