@@ -175,11 +175,21 @@ def sample(marker, fault=None):
         data[0, 0, 0, 0] = np.nan
     if fault == 'confidence':
         conf[0, 0, 0] = np.nan
+    if fault == 'negative':
+        conf[0, 0, 0] = -0.1
+    if fault == 'overconfident':
+        conf[0, 0, 0] = 1.5
     body = NumPyPoseBody(0 if fault == 'fps' else 30, data, conf)
     buffer = io.BytesIO()
     Pose(header, body).write(buffer)
     if fault == 'version':
         return struct.pack('<f', 1.0) + buffer.getvalue()[4:]
+    if fault == 'component':
+        return buffer.getvalue().replace(b'POSE_LANDMARKS', b'BODE_LANDMARKS', 1)
+    if fault == 'point':
+        return buffer.getvalue().replace(b'LEFT_SHOULDER', b'LEFT_SHOULDEX', 1)
+    if fault == 'trailing':
+        return buffer.getvalue() + b'junk'
     return buffer.getvalue()[:-5] if fault == 'truncated' else buffer.getvalue()
 
 
@@ -244,12 +254,50 @@ class PoseExportTests(PoseCase):
                                point('LEFT_HIP')[1] - shoulder[1], places=3)
 
     def test_bad_pose_blocks_whole_sentence(self):
-        for fault in ['truncated', 'version', 'empty', 'fps', 'nan', 'confidence', 'no hands']:
+        for fault in ['truncated', 'version', 'empty', 'fps', 'nan', 'confidence', 'no hands',
+                      'negative', 'overconfident', 'component', 'point', 'trailing']:
             with self.subTest(fault=fault):
+                self.out = self.out.with_name(f'{fault}.pose')
+                self.meta = self.out.with_suffix('.json')
                 code, _, stderr = self.export(fault)
                 self.assertEqual(code, 2, stderr)
                 self.assertIn('TÔI', stderr)
                 self.assertFalse(self.out.exists() or self.meta.exists())
+
+    def test_readable_shortened_output_is_not_published(self):
+        from pose_format import Pose
+
+        write = Pose.write
+
+        def shorten(pose, stream):
+            if not isinstance(stream, io.BytesIO):
+                pose = Pose(pose.header, pose.body[:-4])
+            write(pose, stream)
+
+        with patch.object(Pose, 'write', shorten):
+            code, _, stderr = self.export()
+        self.assertEqual(code, 2, stderr)
+        self.assertIn('ghép', stderr)
+        self.assertFalse(self.out.exists() or self.meta.exists())
+
+    def test_underreported_frame_count_is_not_published(self):
+        from pose_format import Pose
+
+        write = Pose.write
+
+        def corrupt_count(pose, stream):
+            write(pose, stream)
+            if not isinstance(stream, io.BytesIO):
+                header = io.BytesIO()
+                pose.header.write(header)
+                stream.seek(header.tell() + 4)  # v0.2: FPS, frame count, people, tensors
+                stream.write(struct.pack('<I', len(pose.body) - 4))
+
+        with patch.object(Pose, 'write', corrupt_count):
+            code, _, stderr = self.export()
+        self.assertEqual(code, 2, stderr)
+        self.assertIn('ghép', stderr)
+        self.assertFalse(self.out.exists() or self.meta.exists())
 
     def test_corrupt_stitched_file_is_not_published(self):
         from pose_format import Pose

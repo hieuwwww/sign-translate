@@ -8,10 +8,13 @@ import sys
 import sysconfig
 from contextlib import redirect_stdout
 from importlib.metadata import distribution, version
+from io import BytesIO
 from pathlib import Path
 
 import numpy as np
 from pose_format import Pose
+from pose_format.pose_header import PoseHeader
+from pose_format.utils.holistic import holistic_components
 from spoken_to_signed.gloss_to_pose import concatenate_poses
 
 from . import video
@@ -28,6 +31,8 @@ def validate(pose: Pose) -> None:
         raise ValueError('Pose rỗng hoặc sai cấu trúc')
     if not np.isfinite(confidence).all() or not np.isfinite(coords[confidence > 0]).all():
         raise ValueError('Điểm pose hoặc độ tin cậy không hữu hạn')
+    if (confidence < 0).any() or (confidence > 1).any():
+        raise ValueError('Độ tin cậy ngoài khoảng [0, 1]')
     start = 0
     for component in pose.header.components:
         end = start + len(component.points)
@@ -38,12 +43,23 @@ def validate(pose: Pose) -> None:
     raise ValueError('Không phát hiện bàn tay')
 
 
-def _read(path: Path) -> Pose:
+def _read(path: Path, expected: Pose | None = None) -> Pose:
+    payload = path.read_bytes()
     try:
-        pose = Pose.read(path.read_bytes())
+        pose = Pose.read(payload)
     except (TypeError, ValueError, struct.error, IndexError, EOFError, NotImplementedError) as exc:
         raise ValueError(f'Tệp pose không đọc được: {exc}') from exc
     validate(pose)
+    # Pose.read accepts trailing bytes. Check the full detector schema on input
+    # and the original, reduced skeleton and frame count after stitching.
+    if expected is None:
+        expected = Pose(PoseHeader(0.2, pose.header.dimensions, holistic_components()), pose.body)
+    elif len(pose.body) != len(expected.body):
+        raise ValueError('Số khung hình thay đổi khi lưu pose')
+    canonical = BytesIO()
+    expected.write(canonical)
+    if payload != canonical.getvalue():
+        raise ValueError('Cấu trúc hoặc dữ liệu tệp pose không khớp')
     return pose
 
 
@@ -84,7 +100,7 @@ def _encode(result: dict, path: Path) -> dict:
         _frame(joined)
         with path.open('wb') as stream:
             joined.write(stream)
-        checked = _read(path)
+        checked = _read(path, joined)
     except (OSError, ValueError, IndexError, ArithmeticError, struct.error) as exc:
         raise ValueError(f'Lỗi ghép pose: {exc}') from exc
 
