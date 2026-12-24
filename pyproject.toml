@@ -1,0 +1,14 @@
+[project]
+name = "vsl-pose-preview"
+version = "0.1.0"
+requires-python = "==3.11.*"
+dependencies = [
+    "pose-format[mediapipe]==0.15.0",
+    "spoken-to-signed",
+]
+
+[tool.uv]
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+
+[tool.uv.sources]
+spoken-to-signed = { git = "https://github.com/sign-language-processing/spoken-to-signed-translation.git", rev = "293490b751046de3628ae4fad801a1c7e8c84246" }

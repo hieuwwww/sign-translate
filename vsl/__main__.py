@@ -21,11 +21,14 @@ def arguments():
     prepare = commands.add_parser('prepare', help='Tải phần còn thiếu và kiểm tra kho mẫu')
     review = commands.add_parser('review', help='Xuất hàng đợi duyệt và ưu tiên xin mẫu')
     lookup = commands.add_parser('lookup', help='Tra nguyên câu tiếng Việt')
-    for command in (prepare, review, lookup):
+    pose = commands.add_parser('pose', help='Xuất khung xương từ các clip ký hiệu rời')
+    for command in (prepare, review, lookup, pose):
         command.add_argument('--data', type=Path, default=Path('.vsl'), help='Thư mục bộ đệm')
     for command in (review, lookup):
         command.add_argument('--news', type=Path, help='Bảng CSV chứa mẫu ký liền cục bộ')
-    lookup.add_argument('text', help='Câu giữ nguyên dấu tiếng Việt và dấu hỏi')
+    for command in (lookup, pose):
+        command.add_argument('text', help='Câu giữ nguyên dấu tiếng Việt và dấu hỏi')
+    pose.add_argument('--output', type=Path, required=True, help='Tệp .pose mới kèm JSON truy nguyên')
     lookup.add_argument('--output', type=Path, help='Xuất MP4 kèm JSON truy nguyên')
     review.add_argument('--output', type=Path, help='Ghi báo cáo vào tệp JSON mới')
     return cli.parse_args()
@@ -53,7 +56,7 @@ def run(args) -> int:
         emit({'data': str(root), 'valid_clips': len(state) - len(issues), 'issues': issues})
         return 2 if issues else 0
 
-    rows = _candidates(root, args.news, args.text if args.command == 'lookup' else None)
+    rows = _candidates(root, getattr(args, 'news', None), getattr(args, 'text', None))
     if args.command == 'review':
         report = catalog.report(rows)
         if args.output:
@@ -72,11 +75,18 @@ def run(args) -> int:
         return 0
 
     result = catalog.lookup(rows, args.text)
-    if result['status'] not in ('preview', 'approved'):
+    if result['status'] != 'preview' and not (args.command == 'lookup' and result['status'] == 'approved'):
         emit(result)
         return 1
     if args.output:
-        video.render(result, args.output)
+        if args.command == 'pose':
+            try:
+                from . import pose
+            except ImportError as exc:
+                raise ValueError(f'Cần môi trường pose: uv sync --locked --python 3.11 ({exc})') from exc
+            pose.render(result, args.output)
+        else:
+            video.render(result, args.output)
         result.update(output=str(args.output), metadata=str(args.output.with_suffix('.json')))
     emit(result)
     return 0

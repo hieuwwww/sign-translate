@@ -4,6 +4,8 @@ import json
 import math
 import os
 import subprocess
+from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -107,20 +109,28 @@ def render(result: dict, output: Path) -> None:
         raise ValueError('Câu chưa đủ điều kiện xuất video')
     if output.suffix.lower() != '.mp4':
         raise ValueError('Đầu ra phải là tệp .mp4')
+    publish(result, output, _encode)
+
+
+def publish(result: dict, output: Path, encode: Callable[[dict, Path], dict]) -> None:
+    """Build a preview and provenance together before claiming either final name."""
     sidecar = output.with_suffix('.json')
     for path in (output, sidecar):
-        if path.exists():
+        if path.exists() or path.is_symlink():
             raise FileExistsError(f'Đã có tệp {path}')
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as folder:
-        movie = Path(folder) / 'preview.mp4'
+        preview = Path(folder) / ('preview' + output.suffix.lower())
         metadata = Path(folder) / 'source.json'
-        evidence = _encode(result, movie)
-        metadata.write_text(json.dumps(evidence, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+        evidence = encode(result, preview)
+        text = json.dumps(evidence, ensure_ascii=False, indent=2, allow_nan=False)
+        metadata.write_text(text + '\n', encoding='utf-8')
         # Same-filesystem links publish only finished files and fail if a name is taken.
         os.link(metadata, sidecar)
         try:
-            os.link(movie, output)
+            os.link(preview, output)
         except OSError:
-            sidecar.unlink(missing_ok=True)
+            with suppress(FileNotFoundError):
+                if os.path.samestat(metadata.stat(), sidecar.lstat()):
+                    sidecar.unlink()
             raise
