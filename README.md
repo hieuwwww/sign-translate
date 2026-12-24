@@ -4,7 +4,7 @@ Chạy `python3 -m vsl` tại thư mục gốc để tra **nguyên câu**, xem t
 
 ## Chạy thử
 
-Cần Python 3.10 trở lên (thư viện chuẩn), `ffprobe` và `ffmpeg` có `libx264`. Không cần Docker để chạy CLI này.
+Cần Python 3.10 trở lên (thư viện chuẩn), `ffprobe` và `ffmpeg` có `libx264` để tra cứu và xuất MP4. Phần [xem khung xương](#xem-khung-xương) dùng thêm thư viện riêng.
 
 ```bash
 python3 -m vsl prepare
@@ -27,6 +27,19 @@ python3 -m vsl review --output .vsl/review.json
 Hai câu cuối có cùng chuỗi rời. Video ghép chưa biểu đạt sự khác nhau giữa câu kể và câu hỏi. Ở clip `MẮT`, vùng làm mờ trên mặt còn che một phần ngón tay. Xem [kết quả kiểm tra hình ảnh](docs/research/vie-vsl.md#2-nguồn-video-và-pose). Khi tra, giữ dấu tiếng Việt, dấu hỏi, dấu chấm than, dấu câu bên trong và mọi từ. Có thể thay đổi hoa thường, khoảng trắng và bỏ dấu chấm cuối câu.
 
 Mã thoát `0`: thao tác thành công (`preview` cho mẫu rời, `approved` cho câu ký liền đã duyệt). Mã `1`: không có câu (`not_found`), có lý do chặn (`blocked`) hoặc nhiều kết quả (`ambiguous`); xem `ids` và `issues` nếu có. Mã `2`: lỗi tham số, dữ liệu hoặc xuất tệp; đọc thông báo ở stderr.
+
+## Xem khung xương
+
+Sau `prepare`, dùng [Docker Compose](DOCKER.md) để tạo tệp `.pose` và mở trình xem trên máy. Hoặc trên Linux x86-64, nếu đã có FFmpeg và [uv](https://docs.astral.sh/uv/):
+
+```bash
+uv sync --locked --python 3.11
+.venv/bin/python -m vsl pose 'Mắt tôi bị đau.' --output .vsl/poses/mat-toi-bi-dau.pose
+```
+
+Lệnh `pose` cần `--output`, chỉ dùng chuỗi `preview` từ clip rời, không nhận `--news`. Lệnh tra đủ câu, trích MediaPipe từng clip, ghép theo đúng thứ tự và ghi JSON cùng tên. Hãy dùng tên mới cho mỗi lần xuất. Thiếu clip, không thấy bàn tay trong một clip hoặc gặp pose không hợp lệ thì dừng cả câu.
+
+Kéo tệp `.pose` vào vùng dịch trên [giao diện desktop cục bộ](http://127.0.0.1:8080/sign/translate/) sau khi khởi động `frontend`. Ô nhập văn bản của giao diện gốc chưa nối với CLI tiếng Việt. Mẫu `MẮT TÔI ĐAU` cho thấy chuyển động thân và tay, **không có điểm mặt**. Đối chiếu với MP4 khi duyệt.
 
 ## Hàng đợi duyệt
 
@@ -58,4 +71,4 @@ python3 -m vsl lookup 'Xin chào.' --news .vsl/local/samples.csv
 
 - [ViSign-V1, Hoang Diep Nguyen và cộng sự](https://zenodo.org/records/23457803), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): `region_03`, góc `front`. Video mẫu rời ghép các clip nguyên vẹn theo thứ tự, bỏ âm thanh, mã hóa lại H.264.
 - [Parallel-Corpus-Vie-VSL, BichDiep](https://github.com/BichDiep/Parallel-Corpus-Vie-VSL/tree/f57558c3fa79ced8a961cba825157c573fd4c74d): câu nguồn `Vie10k.txt` và bảng đối chiếu dựa trên chú thích đích. Chỉ dùng cho nghiên cứu và giáo dục; trích dẫn kho khi sử dụng.
-- `python3 -m unittest discover -s tests -v` chạy kiểm thử ngoại tuyến với ZIP nhỏ và video màu tạo tạm. Xem [thiết kế](docs/superpowers/specs/2026-12-24-vsl-north-design.md) để biết phạm vi thử nghiệm. [DOCKER.md](DOCKER.md) mô tả bộ dịch vụ cũ.
+- `python3 -m unittest discover -s tests -v` chạy kiểm thử ngoại tuyến với ZIP nhỏ và video màu tạo tạm. Dùng `.venv/bin/python -m unittest discover -s tests -v` để chạy thêm các ca trích và ghép pose với dữ liệu mô phỏng đầu ra MediaPipe. Xem [thiết kế tra câu](docs/superpowers/specs/2026-12-24-vsl-north-design.md) và [thiết kế tích hợp](docs/superpowers/specs/2026-12-24-vsl-workspace-design.md).
