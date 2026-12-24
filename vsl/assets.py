@@ -5,6 +5,7 @@ import io
 import os
 import zipfile
 from hashlib import sha256
+from http.client import IncompleteRead
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.request import Request, urlopen
@@ -35,6 +36,10 @@ def members() -> list[str]:
     return sorted({member(s, label) for _, s, labels in sequences() for label in labels})
 
 
+class ShortRange(ValueError):
+    """A valid 206 response ended before the advertised byte range."""
+
+
 def fetch_range(start: int, stop: int) -> bytes:
     if not 0 <= start < stop <= ZIP_SIZE or stop - start > 8_000_000:
         raise ValueError('Khoảng đọc ZIP không hợp lệ')
@@ -46,9 +51,20 @@ def fetch_range(start: int, stop: int) -> bytes:
         if response.status != 206 or response.headers.get('Content-Range') != expected:
             raise ValueError('Zenodo không trả đúng phần ZIP được yêu cầu')
         data = response.read(stop - start + 1)
-    if len(data) != stop - start:
+    if len(data) < stop - start:
+        raise ShortRange(f'Thiếu dữ liệu ZIP: {len(data)}/{stop - start} byte tại {start}')
+    if len(data) > stop - start:
         raise ValueError('Sai kích thước phần ZIP tải về')
     return data
+
+
+def _download_range(start: int, stop: int) -> bytes:
+    for _ in range(2):
+        try:
+            return fetch_range(start, stop)
+        except (ShortRange, IncompleteRead):
+            continue
+    return fetch_range(start, stop)
 
 
 class ZipWindow(io.BytesIO):
@@ -59,7 +75,7 @@ class ZipWindow(io.BytesIO):
         self.start = start
 
     def load(self, start: int, stop: int) -> None:
-        data = fetch_range(start, stop)
+        data = _download_range(start, stop)
         super().seek(0)
         self.truncate(0)
         self.write(data)
@@ -94,7 +110,7 @@ def _pinned(path: Path, digest: str, url: str, download: bool) -> bytes:
     if not download:
         raise ValueError(f'Thiếu hoặc sai phiên bản {path.name}. Chạy prepare trước.')
     if url == ARCHIVE:
-        data = fetch_range(ZIP_SIZE - TAIL_SIZE, ZIP_SIZE)
+        data = _download_range(ZIP_SIZE - TAIL_SIZE, ZIP_SIZE)
     else:
         with urlopen(url, timeout=30) as response:
             data = response.read(2_000_000)

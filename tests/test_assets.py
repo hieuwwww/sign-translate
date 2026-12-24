@@ -1,4 +1,5 @@
 import hashlib
+import http.client
 import io
 import tempfile
 import unittest
@@ -22,6 +23,23 @@ class Response(io.BytesIO):
 
 
 class AssetTests(unittest.TestCase):
+    def test_interrupted_range_is_retried_without_accepting_partial_bytes(self):
+        def part(data):
+            return Response(206, 'bytes 2-4/18209623330', data)
+
+        with assets.ZipWindow(b'previous', 10) as window:
+            with patch.object(assets, 'urlopen', side_effect=[
+                http.client.IncompleteRead(b'a'), part(b'ab'), part(b'abc'),
+            ]):
+                window.load(2, 5)
+            window.seek(2)
+            self.assertEqual(window.read(), b'abc')
+            with patch.object(assets, 'urlopen', side_effect=[part(b'a') for _ in range(3)]):
+                with self.assertRaises(ValueError):
+                    window.load(2, 5)
+            window.seek(2)
+            self.assertEqual(window.read(), b'abc')
+
     def test_range(self):
         for status, header, data in [
             (200, None, b''), (206, 'bytes 1-3/18209623330', b'abc'),
