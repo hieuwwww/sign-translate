@@ -24,7 +24,7 @@ python3 -m vsl review --output .vsl/review.json
 | Tôi không biết. | 281, 5361 | `TÔI BIẾT KHÔNG` |
 | Tôi không biết à? | 5596 | `TÔI BIẾT KHÔNG` |
 
-Hai câu cuối có cùng chuỗi rời. Video ghép chưa biểu đạt sự khác nhau giữa câu kể và câu hỏi. Khi tra, giữ dấu tiếng Việt, dấu hỏi, dấu cảm, dấu câu bên trong và mọi từ. Có thể thay đổi hoa thường, khoảng trắng và bỏ dấu chấm cuối câu.
+Hai câu cuối có cùng chuỗi rời. Video ghép chưa biểu đạt sự khác nhau giữa câu kể và câu hỏi. Ở clip `MẮT`, vùng làm mờ trên mặt còn che một phần ngón tay. Xem [kết quả kiểm tra hình ảnh](docs/research/vie-vsl.md#2-nguồn-video-và-pose). Khi tra, giữ dấu tiếng Việt, dấu hỏi, dấu chấm than, dấu câu bên trong và mọi từ. Có thể thay đổi hoa thường, khoảng trắng và bỏ dấu chấm cuối câu.
 
 Mã thoát `0`: thao tác thành công (`preview` cho mẫu rời, `approved` cho câu ký liền đã duyệt). Mã `1`: không có câu (`not_found`), có lý do chặn (`blocked`) hoặc nhiều kết quả (`ambiguous`); xem `ids` và `issues` nếu có. Mã `2`: lỗi tham số, dữ liệu hoặc xuất tệp; đọc thông báo ở stderr.
 
@@ -48,10 +48,11 @@ python3 -m vsl review --news .vsl/local/samples.csv
 python3 -m vsl lookup 'Xin chào.' --news .vsl/local/samples.csv
 ```
 
-- Mỗi dòng cần `id` duy nhất, `source` ghi nguồn và thông tin ghi công, mã `signer`, câu tiếng Việt và tệp MP4 có đường dẫn tương đối bên trong thư mục chứa CSV.
+- Mỗi dòng cần `id` duy nhất, `source` ghi nguồn và thông tin ghi công, mã `signer`, câu tiếng Việt và tệp MP4 có đường dẫn tương đối bên trong thư mục chứa CSV. Sao chép chính xác tên tệp vào `file`: công cụ giữ nguyên cả khoảng trắng và cách mã hóa dấu tiếng Việt trong trường này.
 - Chỉ ghi `permission=allowed` và điền căn cứ `rights_ref` khi được phép sử dụng nội bộ. Chỉ ghi `review=approved` cùng mã `reviewer` sau khi người duyệt đã kiểm tra câu và địa phương `Thái Nguyên`. Đây là thông tin do người nhập xác nhận. Cập nhật lại khi quyền sử dụng thay đổi.
-- Mốc lời và mốc ký tính bằng giây từ đầu video, `0 ≤ start < end ≤ thời lượng hình`. Công cụ cắt theo `sign_start` và `sign_end`. Không suy ra mốc ký hay nhãn từ lời đọc.
-- Một đoạn hợp lệ được ưu tiên, kể cả với câu ngoài 178 dòng. Hai đoạn cùng hợp lệ cho một câu sẽ trả `ambiguous`. Nếu không có đoạn đạt, công cụ tìm mẫu rời. Khi chưa có bộ đệm corpus, có thể dùng riêng `--news`.
+- Mốc lời và mốc ký tính bằng giây từ khung hình đầu tiên, `0 ≤ start < end ≤ thời lượng hình`. Chỉ lấy khung có mốc `sign_start ≤ t < sign_end`. `frame_range` ghi chỉ số khung đầu tiên và giới hạn trên không bao gồm trong đoạn, đếm từ 0. Không suy ra mốc ký hay nhãn từ lời đọc.
+- Công cụ giải mã từng tệp ứng viên một lần trong mỗi lệnh. Mẫu có tệp hỏng (`invalid_video`) hoặc mốc ký không chứa khung hình (`sign`) bị chặn. `lookup` chỉ kiểm tra video của câu đang tra; `review` kiểm tra cả bảng.
+- Một đoạn hợp lệ được ưu tiên, kể cả với câu ngoài 178 dòng và khi bộ đệm corpus hỏng. Hai đoạn cùng hợp lệ cho một câu sẽ trả `ambiguous`. Nếu không có đoạn đạt, công cụ tìm mẫu rời và kiểm tra bộ đệm trước khi dùng. Khi chưa có bộ đệm corpus, có thể dùng riêng `--news`.
 
 ## Nguồn và kiểm tra
 

@@ -4,6 +4,7 @@ import json
 import math
 import os
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -15,19 +16,54 @@ VISIGN_CREDIT = (
 )
 
 
-def duration(path: Path) -> float:
-    """Use the video stream's duration, never that of a longer audio track."""
+@dataclass
+class VideoInfo:
+    seconds: float
+    frame_count: int | None
+    timestamps: list[float]
+
+
+def probe(path: Path, *, decode: bool = False) -> VideoInfo:
+    """Decode candidate samples; a fast-start MP4 header survives a truncated download."""
+    fields = 'stream=duration,nb_frames,time_base'
+    if decode:
+        fields += ':frame=best_effort_timestamp'
     result = subprocess.run([
         'ffprobe', '-v', 'error', '-protocol_whitelist', 'file', '-f', 'mov',
-        '-select_streams', 'v:0', '-show_entries', 'stream=duration',
-        '-of', 'default=nw=1:nk=1', str(path.resolve()),
-    ], capture_output=True, timeout=30)
-    if result.returncode:
+        '-select_streams', 'v:0', '-show_entries', fields, '-of', 'json', str(path.resolve()),
+    ], capture_output=True, timeout=300 if decode else 30)
+    if result.returncode or (decode and result.stderr):
         raise ValueError('Không đọc được video MP4')
-    seconds = float(result.stdout)
+    data = json.loads(result.stdout)
+    stream, = data.get('streams', [])
+    seconds = float(stream.get('duration', 'nan'))
     if not math.isfinite(seconds) or seconds <= 0:
         raise ValueError('Thời lượng video không hợp lệ')
-    return seconds
+    count = int(stream['nb_frames']) if 'nb_frames' in stream else None
+    times = []
+    if decode:
+        frames = data.get('frames', [])
+        if not frames or (count is not None and len(frames) != count):
+            raise ValueError('Không giải mã đủ khung hình')
+        num, den = map(int, stream.get('time_base', '').split('/'))
+        if num <= 0 or den <= 0:
+            raise ValueError('Sai đơn vị thời gian video')
+        for frame in frames:
+            if 'best_effort_timestamp' not in frame:
+                raise ValueError('Thiếu mốc khung hình')
+            pts = frame['best_effort_timestamp']
+            if not times:
+                origin = pts
+            t = (pts - origin) * num / den
+            if times and t < times[-1]:
+                raise ValueError('Mốc khung hình không theo thứ tự')
+            times.append(t)
+    return VideoInfo(seconds, count, times)
+
+
+def duration(path: Path) -> float:
+    """Use the video stream's duration, never that of a longer audio track."""
+    return probe(path).seconds
 
 
 def _encode(result: dict, path: Path) -> dict:
@@ -38,8 +74,10 @@ def _encode(result: dict, path: Path) -> dict:
 
     if result['kind'] == 'continuous':
         start, end = result['sign']
-        expected = end - start
-        cmd.extend(['-ss', str(start), '-t', str(expected), '-map', '0:v:0'])
+        first, stop = result['frame_range']
+        # These indices come from decoded source timestamps, not the nominal FPS.
+        trim = f'trim=start_frame={first}:end_frame={stop},setpts=PTS-STARTPTS'
+        cmd.extend(['-map', '0:v:0', '-vf', trim, '-vsync', '0'])
         credit = result['source']
         transformation = f'Cắt theo mốc ký [{start}, {end}) giây, bỏ âm thanh, mã hóa H.264.'
     else:
@@ -55,10 +93,13 @@ def _encode(result: dict, path: Path) -> dict:
     proc = subprocess.run(cmd, capture_output=True, timeout=300)
     if proc.returncode:
         raise ValueError('Không thể xuất video: ' + proc.stderr.decode(errors='replace')[-500:])
-    actual = duration(path)
-    if abs(actual - expected) > 0.08:
-        raise ValueError(f'Sai thời lượng video: {actual} s, dự kiến {expected} s')
-    return dict(result, attribution=credit, transformation=transformation, duration=actual)
+    actual = probe(path)
+    if result['kind'] == 'continuous':
+        if actual.frame_count != stop - first:
+            raise ValueError('Sai số khung hình trong đoạn ký')
+    elif abs(actual.seconds - expected) > 0.08:
+        raise ValueError(f'Sai thời lượng video: {actual.seconds} s, dự kiến {expected} s')
+    return dict(result, attribution=credit, transformation=transformation, duration=actual.seconds)
 
 
 def render(result: dict, output: Path) -> None:

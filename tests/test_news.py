@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from tests.test_catalog import corpus
-from vsl import catalog, news
+from vsl import catalog, news, video
 
 
 SAMPLE = {
@@ -96,3 +96,23 @@ class NewsTests(unittest.TestCase):
         self.assertEqual(result['status'], 'ambiguous')
         self.assertEqual(result['ids'], ['clip-1', 'clip-2'])
         self.assertNotIn('files', result)
+
+    def test_truncated_faststart_falls_back_to_complete_clips(self):
+        path = self.table.with_name('short.mp4')
+        subprocess.run([
+            'ffmpeg', '-v', 'error', '-nostdin', '-f', 'lavfi', '-i',
+            'testsrc2=s=128x96:r=25:d=4', '-c:v', 'libx264', '-movflags', '+faststart', str(path),
+        ], check=True)
+        path.write_bytes(path.read_bytes()[:path.stat().st_size // 4])
+        self.assertEqual(video.duration(path), 4.0)  # Header survived the truncation.
+        text = 'Tôi không biết.'
+        samples = self.load(dict(SAMPLE, text=text, file=path.name, sign_start='2', sign_end='3'))
+        self.assertEqual(catalog.report(samples)['summary']['valid_segments'], 0)
+        self.assertIn('invalid_video', samples[0].issues)
+        self.assertEqual(catalog.lookup(corpus() + samples, text)['ids'], [281, 5361])
+
+    def test_window_with_no_frames_is_blocked(self):
+        # The 10 fps file contains no frame starting inside this 10 ms interval.
+        samples = self.load(dict(SAMPLE, sign_start='0.02', sign_end='0.03'))
+        self.assertIn('sign', samples[0].issues)
+        self.assertEqual(catalog.lookup(samples, SAMPLE['text'])['status'], 'blocked')

@@ -4,11 +4,13 @@ import argparse
 import csv
 import http.client
 import json
+import os
 import subprocess
 import sys
 import zipfile
 import zlib
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from . import assets, catalog, news, video
 
@@ -33,6 +35,16 @@ def emit(data: dict) -> None:
     print(json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False))
 
 
+def _candidates(root: Path, table: Path | None, text: str | None) -> list[catalog.Candidate]:
+    segments = news.read_news(table, text) if table else []
+    # A match (or several competing matches) needs no isolated-sign fallback.
+    if text is not None and any(not row.issues for row in segments):
+        return segments
+    if table and (not (root / 'Vie10k.txt').exists() or not (root / 'ViSign-v1.dir').exists()):
+        return segments
+    return catalog.isolated(root, assets.sentences(root), assets.inventory(root)) + segments
+
+
 def run(args) -> int:
     root = args.data
     if args.command == 'prepare':
@@ -41,21 +53,19 @@ def run(args) -> int:
         emit({'data': str(root), 'valid_clips': len(state) - len(issues), 'issues': issues})
         return 2 if issues else 0
 
-    rows = []
-    if not args.news or ((root / 'Vie10k.txt').exists() and (root / 'ViSign-v1.dir').exists()):
-        rows = catalog.isolated(root, assets.sentences(root), assets.inventory(root))
-    if args.news:
-        rows.extend(news.read_news(args.news))
-
+    rows = _candidates(root, args.news, args.text if args.command == 'lookup' else None)
     if args.command == 'review':
         report = catalog.report(rows)
         if args.output:
             if args.output.suffix.lower() != '.json':
                 raise ValueError('Báo cáo phải là tệp .json')
             args.output.parent.mkdir(parents=True, exist_ok=True)
-            with args.output.open('x', encoding='utf-8') as out:
-                json.dump(report, out, indent=2, ensure_ascii=False, allow_nan=False)
-                out.write('\n')
+            with TemporaryDirectory(dir=args.output.parent) as folder:
+                tmp = Path(folder) / 'queue.json'
+                with tmp.open('w', encoding='utf-8') as out:
+                    json.dump(report, out, indent=2, ensure_ascii=False, allow_nan=False)
+                    out.write('\n')
+                os.link(tmp, args.output)
             emit({'summary': report['summary'], 'output': str(args.output)})
         else:
             emit(report)

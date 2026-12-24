@@ -1,7 +1,9 @@
 import json
+import os
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 
@@ -68,6 +70,42 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result['speech'], [0, 0.4])
         self.assertEqual(result['rights_ref'], SAMPLE['rights_ref'])
 
+    def test_reviewed_filename_is_used_verbatim(self):
+        table = self.root / 'news.csv'
+        name = 'tấm.mp4'
+        (self.root / name).write_bytes(self.red.read_bytes())
+        for index, raw in enumerate([unicodedata.normalize('NFD', name), ' ' + name]):
+            with self.subTest(raw=raw):
+                source = self.root / raw
+                if source.exists():  # Filesystem treats both names as one file.
+                    continue
+                source.write_bytes(self.blue.read_bytes())
+                write_news(table, dict(SAMPLE, file=raw, sign_start='0', sign_end='1'))
+                dest = self.root / f'selected-{index}.mp4'
+                proc = cli('lookup', SAMPLE['text'], '--news', table, '--data', self.root,
+                           '--output', dest)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(frames(dest), ['blue'] * 10)
+                self.assertEqual(json.loads(proc.stdout)['files'], [str(source.resolve())])
+
+    def test_half_open_sign_window_between_frames(self):
+        table = self.root / 'news.csv'
+        sample = self.root / 'transition.mp4'
+        subprocess.run([
+            'ffmpeg', '-v', 'error', '-nostdin', '-f', 'lavfi', '-i',
+            'color=red:s=64x48:r=25:d=1[r];color=blue:s=64x48:r=25:d=1[b];'
+            '[r][b]concat=n=2:v=1:a=0', '-c:v', 'libx264', str(sample),
+        ], check=True)
+        for start, end, expected in [('0.03', '1.00', ['red'] * 24),
+                                     ('0.02', '1.02', ['red'] * 24 + ['blue'])]:
+            with self.subTest(start=start, end=end):
+                write_news(table, dict(SAMPLE, file=sample.name, sign_start=start, sign_end=end))
+                dest = self.root / f'{start}.mp4'
+                proc = cli('lookup', SAMPLE['text'], '--news', table, '--data', self.root,
+                           '--output', dest)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(frames(dest), expected)
+
     def test_no_overwrite(self):
         for target in (self.output, self.sidecar):
             target.write_bytes(b'existing')
@@ -80,6 +118,41 @@ class CliTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             video.render(self.hit, self.output)
         self.assertFalse(self.sidecar.exists() or self.output.exists())
+
+    def test_approved_lookup_does_not_depend_on_corrupt_corpus(self):
+        table = self.root / 'news.csv'
+        write_news(table, dict(SAMPLE, file=self.blue.name, sign_start='0', sign_end='1'))
+        (self.root / 'Vie10k.txt').write_bytes(b'wrong corpus')
+        (self.root / 'ViSign-v1.dir').write_bytes(b'wrong directory')
+        options = ('--data', self.root, '--news', table)
+        proc = cli('lookup', SAMPLE['text'], *options, '--output', self.output)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(json.loads(proc.stdout)['status'], 'approved')
+        self.assertEqual(frames(self.output), ['blue'] * 10)
+        fallback = cli('lookup', 'Tôi không biết.', *options)
+        self.assertEqual(fallback.returncode, 2)
+        self.assertIn('prepare', fallback.stderr)
+
+    @unittest.skipUnless(os.name == 'posix', 'Requires POSIX file size limits')
+    def test_failed_report_write_can_be_retried(self):
+        table = self.root / 'news.csv'
+        write_news(table, dict(SAMPLE, permission='pending'))
+        dest = self.root / 'review.json'
+        args = ('review', '--data', self.root, '--news', table, '--output', dest)
+        program = '''
+import resource
+from vsl.__main__ import main
+resource.setrlimit(resource.RLIMIT_FSIZE, (500, 500))
+raise SystemExit(main())
+'''
+        failed = subprocess.run([sys.executable, '-c', program, *args], capture_output=True)
+        self.assertEqual(failed.returncode, 2, failed.stderr)
+        self.assertFalse(dest.exists())
+        self.assertEqual(cli(*args).returncode, 0)
+        data = dest.read_bytes()
+        self.assertEqual(json.loads(data)['summary']['blocked_rows'], 1)
+        self.assertEqual(cli(*args).returncode, 2)
+        self.assertEqual(dest.read_bytes(), data)
 
     def test_cli(self):
         table = self.root / 'news.csv'

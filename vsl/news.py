@@ -4,12 +4,13 @@ import csv
 import math
 import subprocess
 import unicodedata
+from bisect import bisect_left
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
 from .catalog import Candidate, REGION, key
-from .video import duration
+from .video import VideoInfo, probe
 
 FIELDS = {'id', 'source', 'permission', 'rights_ref', 'region', 'signer', 'text', 'file',
           'speech_start', 'speech_end', 'sign_start', 'sign_end', 'review', 'reviewer'}
@@ -23,6 +24,7 @@ class Segment(Candidate):
     reviewer: str = ''
     speech: list[float] | None = None
     sign: list[float] | None = None
+    frame_range: list[int] | None = None
 
 
 def _times(row: dict, name: str, issues: list[str]) -> list[float] | None:
@@ -37,7 +39,7 @@ def _times(row: dict, name: str, issues: list[str]) -> list[float] | None:
     return None
 
 
-def _inspect(sample: Segment, base: Path) -> str:
+def _inspect(sample: Segment, base: Path, cache: dict[Path, VideoInfo | None]) -> str:
     # Never open media just because an unreviewed transcript mentions a file.
     if sample.issues:
         return 'unchecked'
@@ -53,17 +55,27 @@ def _inspect(sample: Segment, base: Path) -> str:
     if not video.is_file():
         return 'missing'
     sample.files = [str(video)]
-    try:
-        length = duration(video)
-    except (ValueError, subprocess.TimeoutExpired):
+    if video not in cache:
+        try:
+            cache[video] = probe(video, decode=True)
+        except (ValueError, subprocess.TimeoutExpired):
+            cache[video] = None
+    info = cache[video]
+    if info is None:
         return 'invalid_video'
     for name, interval in [('speech', sample.speech), ('sign', sample.sign)]:
-        if interval[1] > length:
+        if interval[1] > info.seconds:
             sample.issues.append(name)
+    if not sample.issues:
+        first, stop = (bisect_left(info.timestamps, t) for t in sample.sign)
+        if first == stop:
+            sample.issues.append('sign')
+        else:
+            sample.frame_range = [first, stop]
     return 'ok'
 
 
-def read_news(path: Path) -> list[Candidate]:
+def read_news(path: Path, text: str | None = None) -> list[Candidate]:
     with path.open(encoding='utf-8-sig', newline='') as file:
         reader = csv.DictReader(file, strict=True)
         if set(reader.fieldnames or []) != FIELDS or len(reader.fieldnames) != len(FIELDS):
@@ -72,12 +84,20 @@ def read_news(path: Path) -> list[Candidate]:
         for row in reader:
             if None in row:
                 raise ValueError(f'Dư cột CSV ở dòng {reader.line_num}')
-            rows.append({k: unicodedata.normalize('NFC', (v or '').strip()) for k, v in row.items()})
+            # Filename spelling is part of the approval: NFC and NFD may be different files.
+            rows.append({
+                k: (v or '') if k == 'file' else unicodedata.normalize('NFC', (v or '').strip())
+                for k, v in row.items()
+            })
 
     counts = Counter(row['id'] for row in rows)
+    query = key(text) if text is not None else None
     base = path.resolve().parent
     samples = []
+    cache = {}
     for row in rows:
+        if query is not None and key(row['text']) != query:
+            continue
         issues = [field for field in ('id', 'source', 'rights_ref', 'signer', 'reviewer', 'file')
                   if not row[field]]
         if counts[row['id']] > 1:
@@ -94,7 +114,7 @@ def read_news(path: Path) -> list[Candidate]:
             review=row['review'], reviewer=row['reviewer'], issues=issues,
             speech=_times(row, 'speech', issues), sign=_times(row, 'sign', issues),
         )
-        status = _inspect(sample, base)
+        status = _inspect(sample, base, cache)
         sample.file_status.append(status)
         if status not in ('ok', 'unchecked'):
             issues.append(status)
