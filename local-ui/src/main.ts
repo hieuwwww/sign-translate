@@ -1,12 +1,24 @@
-import {Component, CUSTOM_ELEMENTS_SCHEMA, ElementRef, OnDestroy, signal, viewChild} from '@angular/core';
+import {
+  ChangeDetectorRef, Component, computed, CUSTOM_ELEMENTS_SCHEMA, ElementRef, inject, OnDestroy, signal, viewChild,
+} from '@angular/core';
 import {bootstrapApplication} from '@angular/platform-browser';
 import {defineCustomElements} from 'pose-viewer/loader';
 
 interface Metadata {
+  kind: 'sentence' | 'label';
   signer: string;
   labels: string[];
   attribution: string;
   frames: number;
+}
+
+interface DictionaryEntry {
+  id: string;
+  word: string;
+  description: string;
+  tl: string;
+  type: number;
+  region: 'B' | null;
 }
 
 interface Preview {
@@ -32,9 +44,18 @@ function initialSpeed(): number {
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
 })
 class TranslateComponent implements OnDestroy {
-  readonly examples = ['Mắt tôi bị đau.', 'Tôi không biết.', 'Cái nào là của bạn?', 'Bác sĩ'];
+  readonly examples = ['Mắt tôi bị đau.', 'Tôi không biết.', 'Cái nào là của bạn?', 'Bác sĩ', 'ông bà', 'cấp cứu'];
   readonly text = signal('');
   readonly preview = signal<Preview | null>(null);
+  readonly entries = signal<DictionaryEntry[]>([]);
+  readonly selected = signal<DictionaryEntry | null>(null);
+  readonly displayedEntries = computed(() => {
+    const current = this.selected();
+    // Keep the definition of the playing clip next to its caption, above alternatives.
+    return current ? [current, ...this.entries().filter(entry => entry !== current)] : this.entries();
+  });
+  readonly buffering = signal(false);
+  readonly videoFailed = signal(false);
   readonly loading = signal(false);
   readonly playing = signal(false);
   readonly speeds = speeds;
@@ -44,8 +65,11 @@ class TranslateComponent implements OnDestroy {
   readonly dragging = signal(false);
   readonly input = viewChild.required<ElementRef<HTMLTextAreaElement>>('input');
   readonly viewer = viewChild<ElementRef<HTMLPoseViewerElement>>('viewer');
+  readonly video = viewChild<ElementRef<HTMLVideoElement>>('video');
+  private readonly changes = inject(ChangeDetectorRef);
   private request?: AbortController;
   private playbackTimeout?: ReturnType<typeof setTimeout>;
+  private videoTimeout?: ReturnType<typeof setTimeout>;
 
   private show(blob: Blob, name: string, metadata?: Metadata) {
     this.loading.set(true);
@@ -81,6 +105,9 @@ class TranslateComponent implements OnDestroy {
       // Replace the typed query only once the current local file is playable.
       if (!preview.metadata) this.text.set('');
       this.loading.set(false);
+      if (preview.metadata?.kind === 'label' && this.request) {
+        void this.lookupDictionary(this.text(), this.request);
+      }
     } catch {
       if (preview === this.preview()) this.playbackError();
     }
@@ -92,28 +119,98 @@ class TranslateComponent implements OnDestroy {
     this.speed.set(rate);
     const viewer = this.viewer()?.nativeElement;
     if (viewer) viewer.playbackRate = rate;
+    const video = this.video()?.nativeElement;
+    if (video) video.playbackRate = rate;
     try {
       localStorage.setItem(speedKey, String(rate));
     } catch { /* Keep the in-memory selection for this visit. */ }
   }
 
   async toggle() {
-    const viewer = this.viewer()?.nativeElement;
-    if (!viewer || this.loading()) return;
-    if (this.playing()) await viewer.pause();
-    else await viewer.play();
-    if (viewer === this.viewer()?.nativeElement) this.playing.set(!viewer.paused);
+    const player = this.selected() ? this.video()?.nativeElement : this.viewer()?.nativeElement;
+    if (!player || this.loading()) return;
+    try {
+      if (player.paused) await player.play();
+      else await player.pause();
+      if (!this.selected() && player === this.viewer()?.nativeElement) this.playing.set(!player.paused);
+    } catch {
+      if (player === this.video()?.nativeElement) {
+        if (player.paused) this.videoError(player);
+      } else if (!this.selected() && player === this.viewer()?.nativeElement) {
+        this.playbackError();
+      }
+    }
+  }
+
+  videoUrl(entry: DictionaryEntry): string {
+    return `https://qipedc.moet.gov.vn/videos/${entry.id}.mp4`;
+  }
+
+  watch(entry: DictionaryEntry): void {
+    this.showPose();
+    void this.viewer()?.nativeElement.pause();
+    this.selected.set(entry);
+    // Mount and play within this user gesture, including on mobile browsers.
+    this.changes.detectChanges();
+    const video = this.video()!.nativeElement;
+    this.waitForVideo(video);
+    void this.toggle();
+    video.scrollIntoView({block: 'nearest'});
+  }
+
+  private activeVideo(video: HTMLVideoElement): boolean {
+    // load() rejects a pending play() before Angular detaches the previous element.
+    return video === this.video()?.nativeElement && video.hasAttribute('src');
+  }
+
+  waitForVideo(video: HTMLVideoElement): void {
+    if (!this.activeVideo(video)) return;
+    this.buffering.set(true);
+    clearTimeout(this.videoTimeout);
+    this.videoTimeout = setTimeout(() => this.videoError(video), 15000);
+  }
+
+  syncVideo(video: HTMLVideoElement): void {
+    if (!this.activeVideo(video)) return;
+    clearTimeout(this.videoTimeout);
+    this.buffering.set(false);
+    this.playing.set(!video.paused);
+  }
+
+  videoError(video: HTMLVideoElement): void {
+    if (!this.activeVideo(video)) return;
+    this.releaseVideo();
+    this.videoFailed.set(true);
+  }
+
+  private releaseVideo(): void {
+    clearTimeout(this.videoTimeout);
+    const video = this.video()?.nativeElement;
+    if (video) {
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+    }
+    this.buffering.set(false);
+    this.playing.set(false);
+  }
+
+  showPose(): void {
+    this.releaseVideo();
+    this.selected.set(null);
+    this.videoFailed.set(false);
   }
 
   private clearPreview() {
     clearTimeout(this.playbackTimeout);
     this.request?.abort();
     this.request = undefined;
+    this.showPose();
+    this.entries.set([]);
     const current = this.preview();
     if (current) URL.revokeObjectURL(current.url);
     this.preview.set(null);
     this.loading.set(false);
-    this.playing.set(false);
     this.error.set('');
     this.invalidText.set(false);
   }
@@ -147,22 +244,16 @@ class TranslateComponent implements OnDestroy {
     const request = new AbortController();
     this.request = request;
     this.loading.set(true);
-    const deadline = 15000;
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    let signal = request.signal;
-    if ('any' in AbortSignal && 'timeout' in AbortSignal) {
-      signal = AbortSignal.any([signal, AbortSignal.timeout(deadline)]);
-    } else {
-      timeout = setTimeout(() => request.abort(), deadline);
-    }
+    const timeout = setTimeout(() => request.abort(), 15000);
     try {
-      const response = await fetch('/api/translate', {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({text}), signal,
-      });
+      const response = await this.post('/api/translate', text, request);
       if (!response.ok) {
         const body = await response.json();
         if (request !== this.request) return;
+        if (response.status === 404 && body.code === 'not_found') {
+          void this.lookupDictionary(text, request);
+          return;
+        }
         this.error.set(body.message || 'Không thể dịch. Hãy thử lại.');
         this.loading.set(false);
         return;
@@ -178,7 +269,38 @@ class TranslateComponent implements OnDestroy {
       this.error.set('Không thể kết nối máy chủ cục bộ. Hãy kiểm tra dịch vụ rồi thử lại.');
     } finally {
       clearTimeout(timeout);
-      if (request === this.request) this.request = undefined;
+    }
+  }
+
+  private post(path: string, text: string, request: AbortController) {
+    return fetch(path, {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({text}), signal: request.signal,
+    });
+  }
+
+  private async lookupDictionary(text: string, request: AbortController): Promise<void> {
+    const timeout = setTimeout(() => request.abort(), 15000);
+    try {
+      const response = await this.post('/api/dictionary', text, request);
+      if (!response.ok) throw new Error('Dictionary unavailable');
+      const {source, entries} = await response.json();
+      if (request !== this.request) return;
+      if (source !== 'QIPEDC' || !Array.isArray(entries) ||
+          !entries.every(entry => /^(?:D[0-9]{4,5}|W[0-9]{5,6})B?$/.test(entry.id))) {
+        throw new Error('Invalid dictionary response');
+      }
+      this.entries.set(entries);
+      if (!entries.length && !this.preview()) {
+        this.error.set('Chưa có mẫu cho nội dung này. Hãy thử một câu mẫu hoặc một từ.');
+      }
+    } catch {
+      if (request === this.request) {
+        this.error.set('Không tra được QIPEDC. Hãy thử lại hoặc chạy prepare-qipedc và khởi động lại API.');
+      }
+    } finally {
+      clearTimeout(timeout);
+      if (request === this.request) this.loading.set(false);
     }
   }
 

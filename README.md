@@ -1,17 +1,21 @@
 # Tiếng Việt → Ký hiệu miền Bắc (Thái Nguyên)
 
-Nhập **Mắt tôi bị đau.**, nhấn **Dịch** và xem khung xương ký `MẮT → TÔI → ĐAU`. Bạn cũng có thể tra một ký hiệu như `bác sĩ` hoặc `BÁC_SĨ`. App chạy trên máy, dùng Thái Nguyên làm mốc thử nghiệm miền Bắc. Mỗi kết quả là **bản xem thử** (`preview`) ghép từ các ký hiệu rời. Cần người sử dụng ký hiệu tại địa phương kiểm tra nghĩa, nét mặt và chuyển tiếp.
+Nhập **ông bà** hoặc **cấp cứu**, nhấn **Dịch**, đọc nghĩa rồi chọn **Xem video QIPEDC** để quan sát tay và nét mặt của người ký. Với **Mắt tôi bị đau.**, app phát khung xương `MẮT → TÔI → ĐAU` trên máy. Các bản ghép từ ký hiệu rời ViSign là **bản xem thử** (`preview`), dùng Thái Nguyên làm mốc thử nghiệm miền Bắc. Cần người sử dụng ký hiệu tại địa phương kiểm tra nghĩa, nét mặt và chuyển tiếp.
 
 ## Mở app
 
-[Dựng lần đầu bằng Docker Compose](DOCKER.md#1-lấy-mã-và-dựng-lần-đầu) để tải dữ liệu và tạo từ điển. Nếu đã có image B2 và từ điển, chạy tại gốc repo:
+[Dựng lần đầu bằng Docker Compose](DOCKER.md#1-lấy-mã-và-dựng-lần-đầu) để tải dữ liệu và tạo từ điển. Nếu đã có từ điển pose B2, nâng lên B3 tại gốc repo:
 
 ```bash
 export VSL_UID="$(id -u)" VSL_GID="$(id -g)"
-docker compose up -d api frontend
+docker compose build frontend vsl
+docker compose run --rm vsl prepare-qipedc
+docker compose up -d --wait api frontend
 ```
 
-Mở **[trang dịch cục bộ](http://127.0.0.1:8080/sign/translate/)**. Chọn một ví dụ hoặc tự nhập rồi nhấn **Dịch** (`Ctrl+Enter`). Dùng **Tạm dừng / Phát** để xem lại và **Xóa** để bắt đầu lại. Khi sửa chữ, app hủy kết quả cũ. Bạn có thể mở hoặc thả tệp `.pose` để xem riêng trong trình duyệt.
+Mở **[trang dịch cục bộ](http://127.0.0.1:8080/sign/translate/)**. Chọn một ví dụ hoặc tự nhập rồi nhấn **Dịch** (`Ctrl+Enter`). Dùng **Xóa** để bắt đầu lại. Khi sửa chữ, app dừng kết quả cũ. Bạn có thể mở hoặc thả tệp `.pose` để xem riêng trong trình duyệt.
+
+Chọn **Tốc độ** cạnh **Phát / Tạm dừng**. Mặc định **0,75×**; chọn **0,5×** hoặc **0,25×** để nhìn kỹ tay, **1×** để xem tốc độ gốc, **1,25×** hoặc **1,5×** để xem nhanh. Đổi ngay tại vị trí hiện tại, kể cả lúc dừng. Trình duyệt nhớ mức chọn cho câu tiếp theo, video và tệp `.pose` nếu cho phép lưu cục bộ. Tốc độ xem không thay đổi tệp gốc.
 
 | Đầu vào | Kết quả đã kiểm qua API |
 |---|---|
@@ -20,9 +24,15 @@ Mở **[trang dịch cục bộ](http://127.0.0.1:8080/sign/translate/)**. Chọ
 | Cái nào là của bạn? | `CÁI → BẠN` · S010_1 |
 | Tôi biết, tôi biết. | `TÔI → BIẾT → TÔI → BIẾT` · S010 |
 | bác sĩ | `BÁC SĨ` · S010 |
+| ông bà hoặc `ÔNG_BÀ` | QIPEDC `D0151B` · Miền Bắc (mã B) |
+| cấp cứu | QIPEDC `W00432` · Không ghi vùng |
+| đặc biệt | `W01122B` trước, có thể chọn `W01122` |
+| xin lỗi | Bản xem thử `S010` và lựa chọn xem video `W03990` |
 | Xin chào. | Chưa có mẫu trong từ điển này |
 
-**Độ phủ đo trên bộ dữ liệu ghim:** 94/94 clip đủ điều kiện ghép, 84/84 nhãn có mẫu. API phát được 158/158 câu và 81/81 nhãn ngoài tập câu. Ba khóa `lạnh`, `làm ơn`, `có` trùng cả hai tập và trả về câu, tổng cộng **239 đầu vào khác nhau**. Dòng 4202 bị cách ly. Đây là số mẫu chạy được, không phải điểm chính xác ngôn ngữ.
+**QIPEDC:** danh mục ghim ngày 25/12/2026 chọn 534 mã B và 2.759 mã không ghi vùng, tổng cộng **3.293 mã, 3.275 nhãn**. Có 18 nhãn có hai mã để chọn và 20 nhãn trùng chữ với ViSign. Đây là số mục tra được, không phải số video đã kiểm hay pose đã tạo. “Không ghi vùng” giữ nguyên thông tin từ nguồn, chưa xác nhận dùng chung cả nước. Tra chữ và nghĩa trên máy; chỉ khi bấm xem, trình duyệt mới lấy MP4 theo mã từ QIPEDC. Nếu cùng có pose, dùng **Quay lại bản xem thử** để đổi nguồn.
+
+**ViSign:** 94/94 clip đủ điều kiện ghép, 84/84 nhãn có mẫu. API phát được 158/158 câu và 81/81 nhãn ngoài tập câu. Ba khóa `lạnh`, `làm ơn`, `có` trùng cả hai tập và trả về câu, tổng cộng **239 đầu vào khác nhau**. Dòng 4202 bị cách ly. Đây là số mẫu chạy được, không phải điểm chính xác ngôn ngữ.
 
 App giữ dấu tiếng Việt, câu hỏi, cảm thán và phủ định. Chỉ khi không tìm thấy nguyên câu, app mới so **toàn bộ** đầu vào với nhãn. Với 10 nhãn có hai người ký, tra riêng ưu tiên `S010`; câu dùng đúng người ký của corpus. Nếu thiếu mẫu đã chọn, app báo lỗi. Câu ngoài từ điển không được ghép từ các từ đã biết. App chỉ dịch từ văn bản sang ký hiệu và không nạp bản tin.
 
@@ -38,7 +48,9 @@ python3 -m vsl lookup 'Tôi không biết à?'
 python3 -m vsl review --output .vsl/review.json
 ```
 
-`prepare` lấy câu nguồn, chỉ mục ZIP và 94 clip chính diện (khoảng 76,5 MB video) theo [bảng ghép Thái Nguyên](docs/research/visign-thai-nguyen.csv). Chỉ lệnh này dùng mạng. Nếu Zenodo bỏ qua yêu cầu tải từng phần, công cụ dừng trước khi đọc cả ZIP. Khi kết nối bị ngắt, chạy lại để tiếp tục. Các tệp đã đạt kiểm tra SHA-256 (câu nguồn và chỉ mục) hoặc kích thước và CRC từ chỉ mục (clip) được dùng lại. Có thể chép thư mục `.vsl/` đã chuẩn bị sang máy ngoại tuyến. Mỗi lệnh nhận tùy chọn `--data THƯ_MỤC` thay cho `.vsl/`.
+`prepare` lấy câu nguồn, chỉ mục ZIP và 94 clip chính diện (khoảng 76,5 MB video) theo [bảng ghép Thái Nguyên](docs/research/visign-thai-nguyen.csv). Nếu Zenodo bỏ qua yêu cầu tải từng phần, công cụ dừng trước khi đọc cả ZIP. Khi kết nối bị ngắt, chạy lại để tiếp tục. Các tệp đã đạt kiểm tra SHA-256 (câu nguồn và chỉ mục) hoặc kích thước và CRC từ chỉ mục (clip) được dùng lại. Có thể chép thư mục `.vsl/` đã chuẩn bị sang máy ngoại tuyến. Mỗi lệnh nhận tùy chọn `--data THƯ_MỤC` thay cho `.vsl/`.
+
+Riêng `python3 -m vsl prepare-qipedc` tải danh mục cho [API từ điển](DOCKER.md#2-tra-câu-hoặc-ký-hiệu). Thêm `--source /đường/dẫn/index.json` để nhập bản JSON gốc ngoại tuyến. Nếu API đang chạy, dùng `docker compose restart api` sau khi chuẩn bị. Các lệnh `lookup` và `pose` không lấy video QIPEDC.
 
 `lookup` in JSON. Khi có `--output`, công cụ xuất MP4 không âm thanh và tệp `.json` cùng tên ghi lại nguồn, người ký, thứ tự tệp hoặc mốc cắt, tình trạng duyệt và phép biến đổi. Chọn tên mới nếu tệp đã tồn tại. Thư mục `.vsl/` nằm ngoài Git, thích hợp cho cả đầu vào nội bộ và kết quả.
 
@@ -93,6 +105,7 @@ python3 -m vsl lookup 'Xin chào.' --news .vsl/local/samples.csv
 
 ## Nguồn và kiểm tra
 
+- [Từ điển QIPEDC](https://qipedc.moet.gov.vn/dictionary) · [giới thiệu nguồn ba miền](https://qipedc.moet.gov.vn/slang2) · [thiết kế B3 và đối chiếu mã](docs/superpowers/specs/2026-12-25-vsl-qipedc-design.md). App phát video tại nguồn, không kèm kho video hoặc bộ pose QIPEDC.
 - [ViSign-V1, Hoang Diep Nguyen và cộng sự](https://zenodo.org/records/23457803), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): `region_03`, góc `front`. Video mẫu rời ghép các clip nguyên vẹn theo thứ tự, bỏ âm thanh, mã hóa lại H.264.
 - [Parallel-Corpus-Vie-VSL, BichDiep](https://github.com/BichDiep/Parallel-Corpus-Vie-VSL/tree/f57558c3fa79ced8a961cba825157c573fd4c74d): câu nguồn `Vie10k.txt` và bảng đối chiếu dựa trên chú thích đích. Chỉ dùng cho nghiên cứu và giáo dục; trích dẫn kho khi sử dụng.
 - `python3 -m unittest discover -s tests -v` chạy kiểm thử ngoại tuyến với ZIP nhỏ và video màu tạo tạm. Sau `uv sync --locked --python 3.11`, dùng `.venv/bin/python -m unittest discover -s tests -v` để chạy cả kiểm thử pose và API. Xem [kiểm nhận với dữ liệu thật](DOCKER.md#4-kiểm-nhận) và [thiết kế tra cứu cục bộ](docs/superpowers/specs/2026-12-24-vsl-local-api-design.md).

@@ -8,12 +8,15 @@
   </button>
 </header>
 
+@let item = preview();
+@let clip = selected();
+@let dictionaryOnly = entries().length && (!item || clip);
 <main [class.dragging]="dragging()" (drop)="drop($event)"
   (dragover)="$event.preventDefault(); dragging.set(true)" (dragleave)="dragging.set(false)">
   <div class="direction">
     <label for="vietnamese">Tiếng Việt</label>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
-    <h2 id="target">Ký hiệu miền Bắc (Thái Nguyên)</h2>
+    <h2 id="target">{{ dictionaryOnly ? 'Từ điển QIPEDC' : item && !item.metadata ? 'Tệp trên máy' : 'Ký hiệu miền Bắc (Thái Nguyên)' }}</h2>
   </div>
 
   <form action="/api/translate" method="post" novalidate (submit)="$event.preventDefault(); translate()">
@@ -35,48 +38,87 @@
     <p id="error" role="alert" aria-atomic="true">{{ error() }}</p>
   </form>
 
-  <section aria-labelledby="target" [attr.aria-busy]="loading()">
+  <section aria-labelledby="target" [attr.aria-busy]="loading()" [class.dictionary-only]="dictionaryOnly">
     @if (loading()) {
       <progress aria-label="Đang tải ký hiệu"></progress>
     }
-    @for (item of preview() ? [preview()!] : []; track item.url) {
-      <pose-viewer #viewer role="img" [attr.aria-label]="item.name" autoplay="false" loop="true" (firstRender$)="start(item)"
-        background="#f6f5f4" width="100%" aspect-ratio="1" [attr.src]="item.url"></pose-viewer>
-      @if (!loading()) {
-        <div class="player">
-          <div class="caption">
-            <strong>{{ item.name }}</strong>
-            @if (item.metadata; as meta) {
-              <span>Bản xem thử · {{ meta.signer }}</span>
-            } @else {
-              <span>Tệp trên máy</span>
-            }
-          </div>
+    @for (pose of item ? [item] : []; track pose.url) {
+      <pose-viewer #viewer role="img" [hidden]="!!clip" [attr.aria-label]="pose.name" autoplay="false" loop="true"
+        (firstRender$)="start(pose)" background="#f6f5f4" width="100%" aspect-ratio="1" [attr.src]="pose.url"></pose-viewer>
+    }
+    @for (entry of clip && !videoFailed() ? [clip] : []; track entry.id) {
+      <div class="screen">
+        <video #video playsinline loop preload="none" width="1280" height="720" [attr.aria-label]="entry.word"
+          [defaultPlaybackRate]="speed()" [playbackRate]="speed()" [src]="videoUrl(entry)"
+          (waiting)="waitForVideo(video)" (playing)="syncVideo(video)" (pause)="syncVideo(video)"
+          (error)="videoError(video)"></video>
+        @if (buffering()) { <progress aria-label="Đang tải video QIPEDC"></progress> }
+      </div>
+    }
+    @if ((item || clip) && !loading() && !videoFailed()) {
+      <div class="player">
+        <div class="caption">
+          <strong>{{ clip?.word ?? item?.name }}</strong>
+          @if (clip) {
+            <span>{{ clip.id }} · {{ clip.region ? 'Miền Bắc (mã B)' : 'Không ghi vùng' }}</span>
+          } @else if (item?.metadata; as meta) {
+            <span>Bản xem thử · {{ meta.signer }}</span>
+          } @else {
+            <span>Tệp trên máy</span>
+          }
+        </div>
+        <div class="controls">
           <label for="speed">Tốc độ</label>
           <select id="speed" #rate (change)="changeSpeed(rate.value)">
             @for (value of speeds; track value) {
               <option [value]="value" [selected]="value === speed()">{{ value.toString().replace('.', ',') }}×</option>
             }
           </select>
-          <button type="button" (click)="toggle()">
+          <button type="button" (click)="toggle()" [disabled]="buffering()">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               @if (playing()) { <path d="M8 5v14m8-14v14"/> } @else { <path d="M6 4v16l13-8Z"/> }
             </svg>
             {{ playing() ? 'Tạm dừng' : 'Phát' }}
           </button>
         </div>
-      }
-    } @empty {
-      @if (!loading()) {
-        <div class="empty">
-          <svg viewBox="0 0 64 64" aria-hidden="true">
-            <circle cx="32" cy="13" r="8"/><path d="M15 55V39c0-7 5-12 12-12h10c7 0 12 5 12 12v16M22 55V42m20 13V42"/>
-            <path d="M5 18V9a4 4 0 0 1 4-4h9m28 0h9a4 4 0 0 1 4 4v9M5 46v9a4 4 0 0 0 4 4h9m28 0h9a4 4 0 0 0 4-4v-9"/>
-          </svg>
-          <p>Chuyển động ký hiệu sẽ hiện ở đây.</p>
-          <button type="button" (click)="edit(examples[0]); translate()">Xem thử “Mắt tôi bị đau.”</button>
-        </div>
-      }
+      </div>
+    }
+    @if (entries().length) {
+      <div class="dictionary" aria-live="polite">
+        @if (!dictionaryOnly) { <h3>Từ điển QIPEDC</h3> }
+        @if (!clip || videoFailed()) { <strong class="word">{{ entries()[0].word }}</strong> }
+        @for (entry of displayedEntries(); track entry.id) {
+          <div class="entry">
+            @if (entry !== clip || videoFailed()) {
+              <p class="region" [id]="entry.id">{{ entry.region ? 'Miền Bắc (mã B)' : 'Không ghi vùng' }} · {{ entry.id }}</p>
+            }
+            @if (entry.description || entry.tl) {
+              <p>@if (entry.tl) { <em>{{ entry.tl }}{{ entry.description ? ': ' : '' }}</em> }{{ entry.description }}</p>
+            }
+            @if (entry !== clip) {
+              <button type="button" class="watch" (click)="watch(entry)" [attr.aria-describedby]="entry.id">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16l13-8Z"/></svg>
+                Xem video QIPEDC
+              </button>
+            } @else if (videoFailed()) {
+              <p class="failure" role="alert">Không phát được video. Hãy kiểm tra kết nối mạng.</p>
+              <button type="button" class="watch" (click)="watch(entry)">Thử lại</button>
+              <a [href]="videoUrl(entry)" target="_blank" rel="noreferrer">Mở video tại nguồn</a>
+            }
+          </div>
+        }
+        @if (!clip) { <p class="hint">Cần mạng để xem video từ QIPEDC.</p> }
+        @if (clip && item) { <button type="button" class="back" (click)="showPose()">Quay lại bản xem thử</button> }
+      </div>
+    } @else if (!item && !loading()) {
+      <div class="empty">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <circle cx="32" cy="13" r="8"/><path d="M15 55V39c0-7 5-12 12-12h10c7 0 12 5 12 12v16M22 55V42m20 13V42"/>
+          <path d="M5 18V9a4 4 0 0 1 4-4h9m28 0h9a4 4 0 0 1 4 4v9M5 46v9a4 4 0 0 0 4 4h9m28 0h9a4 4 0 0 0 4-4v-9"/>
+        </svg>
+        <p>Chuyển động ký hiệu sẽ hiện ở đây.</p>
+        <button type="button" (click)="edit(examples[0]); translate()">Xem thử “Mắt tôi bị đau.”</button>
+      </div>
     }
   </section>
 </main>
@@ -85,7 +127,8 @@
   <p>Chỉ tra được các câu và từ có sẵn. Bản ghép chưa được duyệt nghĩa và có thể thiếu nét mặt.</p>
   <details>
     <summary>Nguồn dữ liệu và giấy phép</summary>
-    @if (preview()?.metadata; as meta) { <p>{{ meta.attribution }}</p> }
+    @if (!clip && item?.metadata; as meta) { <p>{{ meta.attribution }}</p> }
+    @if (entries().length) { <p>Từ điển và video ký hiệu: QIPEDC (Bộ Giáo dục và Đào tạo). Mã không ghi vùng chưa được xác nhận là dùng chung cả nước.</p> }
     <p>Giao diện cục bộ tùy chỉnh từ Rylo Translate © 2022 Nagish Inc.
       <a href="LICENSE.md">Giấy phép giao diện</a> · <a href="3rdpartylicenses.txt">Thư viện</a>
     </p>

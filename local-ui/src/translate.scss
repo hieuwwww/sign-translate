@@ -51,7 +51,7 @@ button:focus-visible, summary:focus-visible, a:focus-visible, textarea:focus-vis
 }
 ::selection { background: #ffcd98; color: #191412; }
 svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-header, h1, .actions, .player { display: flex; align-items: center; }
+header, h1, .actions, .player, .controls { display: flex; align-items: center; }
 header { justify-content: space-between; margin: 0 0 16px; min-height: 54px; }
 h1 { font-size: 1.4rem; gap: 10px; letter-spacing: -.025em; }
 .open { font-size: .94rem; border: 1px solid var(--line); }
@@ -104,6 +104,7 @@ h3 { width: 100%; font-size: .94rem; font-weight: 600; color: var(--muted); marg
 section {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr auto;
   place-items: center;
   min-height: clamp(450px, 68vh, 660px);
@@ -119,7 +120,28 @@ progress { position: absolute; width: 140px; z-index: 1; }
 .empty button:hover:not(:disabled) { background: #eee7e1; }
 .empty button:focus-visible { outline-color: #934105; }
 pose-viewer { display: block; width: min(100%, 58vh, 552px); aspect-ratio: 1; overflow: hidden; }
+pose-viewer[hidden] { display: none; }
 section[aria-busy=true] pose-viewer { visibility: hidden; }
+.dictionary-only { background: var(--panel); }
+.screen { display: grid; place-items: center; width: 100%; position: relative; }
+video { display: block; width: 100%; height: auto; max-height: 64svh; background: #191412; }
+.dictionary {
+  width: 100%;
+  padding: 22px;
+  color: var(--ink);
+  background: var(--panel);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.player + .dictionary { border-top: 1px solid var(--line); }
+.word { display: block; font-size: 1.5rem; line-height: 1.35; margin-bottom: 12px; }
+.entry + .entry { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
+.region, .hint { color: var(--muted); font-size: .9rem; }
+.region { margin-bottom: 4px; font-weight: 600; }
+.hint { margin-top: 8px; }
+.failure { color: var(--danger); margin-top: 10px; }
+.watch, .back { margin-top: 12px; color: var(--accent); border: 1px solid var(--accent); }
+.watch + a { display: inline-block; margin: 12px 0 0 10px; }
 .player {
   width: 100%;
   padding: 16px 22px;
@@ -131,6 +153,7 @@ section[aria-busy=true] pose-viewer { visibility: hidden; }
   overflow-wrap: anywhere;
 }
 .caption { flex: 1 0 min(100%, 12rem); min-width: 0; }
+.controls { flex-wrap: wrap; min-width: 0; gap: inherit; }
 .player label { font-size: .875rem; color: var(--muted); }
 .player select {
   cursor: pointer;
@@ -170,9 +193,10 @@ a { color: var(--accent); text-underline-offset: 3px; }
   section { min-height: 245px; border: 0; border-top: 1px solid var(--line); }
   pose-viewer { width: min(100%, 38svh, 370px); }
   .player { padding: 12px; font-size: .9rem; gap: 8px 6px; }
-  .caption { flex-basis: 100%; }
-  .player button { margin-left: auto; }
-  .player button { padding-inline: 10px; gap: 4px; }
+  .caption, .controls { flex-basis: 100%; }
+  .player button { margin-left: auto; padding-inline: 10px; gap: 4px; }
+  .dictionary { padding: 16px; }
+  .word { font-size: 1.25rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

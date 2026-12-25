@@ -1,10 +1,13 @@
 // Run against the Compose stack with playwright-core and its Chromium browser.
 const assert = require('node:assert/strict');
+const {execFileSync} = require('node:child_process');
 const fs = require('node:fs');
 const {chromium} = require('playwright-core');
 
 const origin = 'http://127.0.0.1:8080';
 const endpoint = `${origin}/api/translate`;
+const dictionary = `${origin}/api/dictionary`;
+const file = process.env.VSL_POSE || '.vsl/poses/mat-toi-bi-dau.pose';
 const sentence = 'Mắt tôi bị đau.';
 
 async function testLocalTranslation(page) {
@@ -21,7 +24,7 @@ async function testLocalTranslation(page) {
       outbound.push(url.href);
       return route.abort();
     }
-    if (request.method() === 'POST') posts.push([request.url(), request.postDataJSON()]);
+    if (request.method() === 'POST' && request.url() !== dictionary) posts.push([request.url(), request.postDataJSON()]);
     return route.continue();
   });
   page.setDefaultTimeout(6000);
@@ -144,7 +147,6 @@ async function testLocalTranslation(page) {
   await alert.getByText(/kết nối/i).waitFor();
   assert.equal(await input.inputValue(), sentence);
 
-  const file = process.env.VSL_POSE || '.vsl/poses/mat-toi-bi-dau.pose';
   const count = posts.length;
   const picker = page.locator('input[type=file]');
   await whileTranslating(() => picker.setInputFiles({
@@ -202,9 +204,189 @@ async function testLocalTranslation(page) {
   console.log('OK: Vietnamese input, playback speed, errors, files, mobile, reduced motion, storage, 0 external requests');
 }
 
+async function testDictionary(page) {
+  const outbound = [], queries = [], translations = [], errors = [];
+  const media = id => `https://qipedc.moet.gov.vn/videos/${id}.mp4`;
+  const mp4 = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:d=5',
+    '-c:v', 'libx264', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1']);
+  page.setDefaultTimeout(6000);
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(() => {
+    window.violations = [];
+    document.addEventListener('securitypolicyviolation', e => window.violations.push(e.blockedURI));
+  });
+  await page.route('**/*', route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.protocol.startsWith('http') && url.origin !== origin) {
+      outbound.push(url.href);
+      return route.fulfill({contentType: 'video/mp4', body: mp4});
+    }
+    if (url.href === endpoint) translations.push(request.postDataJSON().text);
+    if (url.href === dictionary) queries.push(request.postDataJSON().text);
+    return route.continue();
+  });
+  await page.goto(origin + '/sign/translate/');
+  const input = page.getByRole('textbox', {name: 'Tiếng Việt'});
+  const button = name => page.getByRole('button', {name, exact: true});
+  const watch = page.getByRole('button', {name: /Xem video QIPEDC/});
+  const pause = button('Tạm dừng');
+  const play = button('Phát');
+  const speed = page.getByRole('combobox', {name: 'Tốc độ'});
+  const video = page.locator('video');
+  const pose = page.locator('pose-viewer');
+  const picker = page.locator('input[type=file]');
+  const alert = page.getByRole('alert');
+  async function submit(text) {
+    await input.fill(text);
+    await button('Dịch').click();
+  }
+  async function checkClip(id) {
+    await video.waitFor();
+    await pause.waitFor();
+    await page.waitForFunction(() => document.querySelector('video')?.currentTime > 0.05);
+    assert.equal(await video.evaluate(v => v.currentSrc), media(id));
+    assert.equal(outbound.at(-1), media(id));
+    assert.equal(await pose.isVisible(), false);
+  }
+
+  await submit(sentence);
+  await pause.waitFor();
+  await speed.selectOption('0.5');
+  await submit('ông bà');
+  await watch.first().waitFor();
+  assert.equal(await watch.count(), 1, 'Thiếu video từ điển QIPEDC cho ông bà');
+  await page.getByRole('heading', {name: 'Từ điển QIPEDC'}).waitFor();
+  await page.getByText(/Miền Bắc \(mã B\)/).waitFor();
+  await page.getByText(/Là người sinh ra bố mẹ/).waitFor();
+  assert.deepEqual(translations, [sentence, 'ông bà']);
+  assert.deepEqual(queries, ['ông bà']);
+  assert.deepEqual(outbound, []);
+  assert.equal(await video.count(), 0);
+  await watch.press('Enter');
+  await checkClip('D0151B');
+  assert.equal(await video.evaluate(v => v.playbackRate), 0.5);
+  await pause.click();
+  await play.waitFor();
+  const time = await video.evaluate(v => v.currentTime);
+  await speed.selectOption('0.25');
+  assert.deepEqual(await video.evaluate(v => [v.playbackRate, v.paused, v.currentTime]), [0.25, true, time]);
+  await play.click();
+  await pause.waitFor();
+  await speed.selectOption('1.25');
+  assert.equal(await video.evaluate(v => v.playbackRate), 1.25);
+
+  const oldVideo = await video.elementHandle();
+  await submit('xin lỗi');
+  await watch.waitFor();
+  assert.deepEqual(await oldVideo.evaluate(v => [v.paused, v.hasAttribute('src')]), [true, false]);
+  await pose.waitFor();
+  const blob = await pose.getAttribute('src');
+  assert.equal(await pose.evaluate(v => v.playbackRate), 1.25);
+  await page.getByText(/Không ghi vùng/).waitFor();
+  await watch.click();
+  await checkClip('W03990');
+  assert.equal(await pose.evaluate(v => v.paused), true);
+  await speed.selectOption('0.75');
+  await button('Quay lại bản xem thử').click();
+  await pose.waitFor();
+  assert.equal(await pose.getAttribute('src'), blob);
+  assert.equal(await pose.evaluate(v => v.playbackRate), 0.75);
+  assert.equal(await video.count(), 0);
+  assert.deepEqual(translations, [sentence, 'ông bà', 'xin lỗi']);
+  assert.deepEqual(queries, ['ông bà', 'xin lỗi']);
+  assert.deepEqual([...new Set(outbound)], [media('D0151B'), media('W03990')]);
+
+  await page.setViewportSize({width: 320, height: 700});
+  await page.emulateMedia({colorScheme: 'dark', reducedMotion: 'reduce'});
+  await submit('đặc biệt');
+  await watch.nth(1).waitFor();
+  assert.equal(await watch.count(), 2);
+  await watch.first().click();
+  await checkClip('W01122B');
+  await watch.last().click();
+  await checkClip('W01122');
+  await submit('thương yêu');
+  await watch.nth(1).waitFor();
+  await page.getByText('Như yêu thương.').waitFor();
+  await watch.last().click();
+  await checkClip('W03450B');
+  const result = await page.locator('section').innerText();
+  assert.match(result, /W03450B.*Như yêu thương\..*W03373B/s, 'Nghĩa của mẫu đang phát phải nằm trước mẫu khác');
+  await page.setViewportSize({width: 850, height: 700});
+  const inline = await Promise.all([page.getByText('Tốc độ', {exact: true}), speed, pause].map(async control => {
+    const box = await control.boundingBox();
+    return box.y + box.height / 2;
+  }));
+  assert.ok(Math.max(...inline) - Math.min(...inline) < 3, 'Giữ tốc độ cạnh nút phát ở kích thước máy tính bảng');
+  await page.setViewportSize({width: 320, height: 700});
+  await submit('ngày thành lập Quân đội Nhân dân Việt Nam');
+  await watch.waitFor();
+  await watch.click();
+  await pause.waitFor();
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll('video, section button, select, section strong')]
+    .every(el => el.getBoundingClientRect().left >= 0 && el.getBoundingClientRect().right <= innerWidth)));
+
+  await button('cấp cứu').click();
+  await button('Dịch').click();
+  await watch.waitFor();
+  await page.route(media('W00432'), route => route.abort(), {times: 1});
+  await watch.click();
+  await page.getByText(/Không phát được video/).waitFor();
+  await page.getByText(/Cứu chữa gấp/).waitFor();
+  assert.equal(await input.inputValue(), 'cấp cứu');
+  assert.equal(await page.getByRole('link', {name: /tại nguồn/}).getAttribute('href'), media('W00432'));
+  await button('Thử lại').click();
+  await checkClip('W00432');
+
+  await submit('mệt không');
+  await alert.getByText(/Chưa có mẫu/).waitFor();
+  const before = queries.length;
+  for (const [status, code] of [[409, 'blocked'], [422, 'invalid_text'], [503, 'unavailable'], [404, 'other']]) {
+    await page.route(endpoint, route => route.fulfill({status, json: {code, message: 'Không dịch được.'}}), {times: 1});
+    await submit('ông bà');
+    await alert.getByText('Không dịch được.').waitFor();
+    assert.equal(await watch.count(), 0);
+    assert.equal(queries.length, before);
+  }
+  await page.route(dictionary, route => route.fulfill({status: 503, json: {code: 'unavailable'}}), {times: 2});
+  for (const text of ['ông bà', 'xin lỗi']) {
+    await submit(text);
+    await alert.getByText(/Không tra được QIPEDC/).waitFor();
+    assert.equal(await input.inputValue(), text);
+  }
+  await pose.waitFor();
+  await play.waitFor();
+
+  // A second local lookup, even one that follows a decoded pose, belongs to the old input.
+  for (const url of [dictionary, media('W03990')]) {
+    const intercepted = page.waitForRequest(url), release = Promise.withResolvers();
+    await page.route(url, async route => {
+      await release.promise;
+      await route.abort();
+    }, {times: 1});
+    await submit('xin lỗi');
+    if (url !== dictionary) await watch.click();
+    await intercepted;
+    await picker.setInputFiles(file);
+    await page.locator('section').getByText('Tệp trên máy', {exact: true}).waitFor();
+    release.resolve();
+    await play.waitFor();
+    assert.equal(await video.count(), 0);
+    assert.equal(await watch.count(), 0);
+    assert.equal(await alert.innerText(), '');
+    assert.equal(await input.inputValue(), '');
+    assert.equal(await pose.evaluate(v => v.paused), true);
+  }
+  assert.deepEqual(await page.evaluate(() => window.violations), []);
+  assert.deepEqual(errors, []);
+  console.log('OK: QIPEDC exact matches, opt-in playback, variants, pose switch, retry, stale responses, 320px');
+}
+
 (async () => {
   const browser = await chromium.launch();
   try {
+    await testDictionary(await browser.newPage({viewport: {width: 1360, height: 840}}));
     await testLocalTranslation(await browser.newPage({viewport: {width: 1360, height: 840}}));
   } finally {
     await browser.close();

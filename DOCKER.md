@@ -17,13 +17,16 @@ docker compose config --quiet
 docker compose build frontend vsl
 docker compose run --rm vsl prepare
 docker compose run --rm vsl prepare-poses
+docker compose run --rm vsl prepare-qipedc
 ```
 
 `git submodule status` phải có một dòng `frontend` bắt đầu bằng khoảng trắng và mã `928d49ffe223fccedca64162851d4951b9152ecc`, không có dấu `-` hoặc `+`.
 
 `prepare` [lấy dữ liệu nguồn](README.md#tra-câu-và-xuất-mp4-bằng-cli) hoặc kiểm tra lại bản có sẵn. `prepare-poses` chạy ngoại tuyến, trích từng clip và lưu cặp `.pose`/`.json` theo `lexicon/region_03/<người ký>/<nhãn>` trong `.vsl/`. Mỗi mục liên kết với tệp nguồn, chỉ mục ViSign, phiên bản bộ trích và mã kiểm tra. `readable` đếm pose đọc được; `usable` đếm mẫu đủ khung tay để ghép. Khi đo lần đầu, cả hai đều là 94, `issues` rỗng. Lần hai `reused=94`, `extracted=0`.
 
-Tạo `.vsl/` bằng tài khoản hiện tại. Lặp lại lệnh `export` trong mỗi shell nếu UID/GID khác `1000:1000`. Đặt đầu ra bên trong `.vsl/` để giữ tệp sau khi container thoát. Dùng `docker compose --progress plain build frontend vsl` để xem chi tiết khi tải gói lần đầu. Nếu đã có hai image và bản sao `.vsl/Vie10k.txt` cùng `.vsl/lexicon/` được chuẩn bị từ đúng phiên bản này, có thể đi thẳng tới mục 2 kể cả trên máy không có MP4 hoặc chỉ mục ZIP.
+`prepare-qipedc` chỉ lấy danh mục từ QIPEDC và lưu `.vsl/qipedc/index.json`. Kết quả mong đợi: `total=4362`, `selected=3293`, `labels=3275`. Nếu nguồn thay đổi nội dung đã ghim, lệnh sẽ dừng và giữ bản cũ. Để chuẩn bị ngoại tuyến, đặt bản JSON gốc đúng phiên bản tại `.vsl/ban-sao.json` rồi chạy `docker compose run --rm vsl prepare-qipedc --source .vsl/ban-sao.json`. Thao tác này không đọc bảng Excel, không tải video hay ảnh.
+
+Tạo `.vsl/` bằng tài khoản hiện tại. Lặp lại lệnh `export` trong mỗi shell nếu UID/GID khác `1000:1000`. Đặt đầu ra bên trong `.vsl/` để giữ tệp sau khi container thoát. Dùng `docker compose --progress plain build frontend vsl` để xem chi tiết khi tải gói lần đầu. Nếu đã có hai image và bản sao `.vsl/Vie10k.txt`, `.vsl/lexicon/` cùng `.vsl/qipedc/index.json` đúng phiên bản, có thể đi thẳng tới mục 2 kể cả trên máy không có MP4 hoặc chỉ mục ZIP.
 
 ## 2. Tra câu hoặc ký hiệu
 
@@ -34,7 +37,9 @@ curl -sS http://127.0.0.1:8080/api/health
 
 Mở **[trang dịch](http://127.0.0.1:8080/sign/translate/)**, nhập `Mắt tôi bị đau.` hoặc `bác sĩ`, nhấn **Dịch**. Khi thiết bị bật giảm chuyển động, nhấn **Phát** để bắt đầu. Nếu còn thấy giao diện B1, để tab mở vài giây rồi tải lại: worker cũ kiểm tra `ngsw.json`, nhận 404 và tự gỡ. Dừng bằng `docker compose down`.
 
-API trả `{"status":"ready","usable":94,"total":94}` khi đủ dữ liệu lúc khởi động. `partial` nghĩa là chỉ một số mẫu dùng được; `unavailable` nghĩa là thiếu bộ câu hoặc không có mẫu đạt. Trạng thái Docker `healthy` cho biết máy chủ phản hồi, hãy đọc `/api/health` để biết độ phủ.
+Để xem chậm, chọn **Tốc độ** bên cạnh nút phát (0,25× đến 1,5×, mặc định 0,75×). Thử `ông bà`, `cấp cứu`, `đặc biệt` và `xin lỗi`. Đọc nghĩa, vùng và mã rồi bấm **Xem video QIPEDC**. Trình duyệt kết nối trực tiếp tới `https://qipedc.moet.gov.vn/videos/{id}.mp4` sau thao tác này; văn bản chỉ gửi tới API cục bộ. Nếu video không phát được, thử lại hoặc mở tại nguồn. Khi ngoại tuyến, vẫn tra được nghĩa và xem pose cục bộ.
+
+API trả `{"status":"ready","usable":94,"total":94}` khi đủ dữ liệu **pose ViSign** lúc khởi động. `partial` nghĩa là chỉ một số mẫu dùng được; `unavailable` nghĩa là thiếu bộ câu hoặc không có mẫu đạt. Trạng thái Docker `healthy` cho biết máy chủ phản hồi. Kiểm riêng QIPEDC bằng lệnh bên dưới.
 
 | Phản hồi khi dịch | Cách xử lý |
 |---|---|
@@ -46,6 +51,7 @@ API trả `{"status":"ready","usable":94,"total":94}` khi đủ dữ liệu lúc
 ```bash
 docker compose run --rm vsl prepare         # khi thiếu hoặc hỏng câu, chỉ mục hay MP4
 docker compose run --rm vsl prepare-poses   # kiểm và trích lại mục thiếu, hỏng hoặc lỗi thời
+docker compose run --rm vsl prepare-qipedc  # khi /api/dictionary báo thiếu hoặc hỏng danh mục
 docker compose restart api                  # nạp lại chỉ mục sau khi sửa
 ```
 
@@ -57,7 +63,11 @@ Nếu `prepare-poses` trả mã 2, đọc `issues` theo người ký và nhãn. 
 out="$(mktemp --suffix=.pose)"
 curl --fail -sS -D - -H 'Content-Type: application/json' \
   --data '{"text":"Mắt tôi bị đau."}' http://127.0.0.1:8080/api/translate -o "$out"
+curl --fail -sS -H 'Content-Type: application/json' \
+  --data '{"text":"ÔNG_BÀ"}' http://127.0.0.1:8080/api/dictionary
 ```
+
+`POST /api/dictionary` trả `200` với `source: "QIPEDC"` và `entries` (ở đây có `D0151B`, `region: "B"`). `region: null` là không ghi vùng. Danh sách rỗng nghĩa là không khớp nguyên mục; `422` là sai đầu vào, `503` là chưa có danh mục hợp lệ. Giao diện chỉ tra thêm khi `/api/translate` trả `404 not_found` hoặc phát được pose một nhãn (`kind: "label"`). Lỗi QIPEDC không chặn pose. Câu đã khớp, câu bị chặn hay lỗi dịch vụ không chuyển sang nguồn khác.
 
 ## 3. Xuất tệp riêng và đối chiếu video
 
@@ -100,7 +110,7 @@ npm install --prefix "$tools" playwright-core@1.65.1
 NODE_PATH="$tools/node_modules" node tests/local-ui.cjs
 ```
 
-`tests.check_coverage` đối chiếu HTTP với `Vie10k.txt` và bảng ghép, kiểm từng pose trả về, báo từng mục lỗi. Kết quả đo: 94/94 pose, 84/84 nhãn, 158/158 câu, 81/81 nhãn ngoài tập câu, 3/3 trường hợp trùng ưu tiên câu, 4202 trả `409 blocked`. `tests/local-ui.cjs` chặn yêu cầu ngoài origin và thử nhập, phát, tạm dừng, thay câu, lỗi, mở tệp và màn hình nhỏ.
+`tests.check_coverage` đối chiếu HTTP với `Vie10k.txt` và bảng ghép, kiểm từng pose trả về, báo từng mục lỗi. Kết quả đo: 94/94 pose, 84/84 nhãn, 158/158 câu, 81/81 nhãn ngoài tập câu, 3/3 trường hợp trùng ưu tiên câu, 4202 trả `409 blocked`. `tests/local-ui.cjs` cần danh mục QIPEDC, thử cả hai nguồn, tốc độ, bàn phím, thay câu, lỗi, mở tệp và màn hình nhỏ. Bài kiểm chặn mạng ngoài, xác nhận URL sau khi bấm xem và dùng MP4 màu do FFmpeg tạo tại chỗ thay video thật.
 
 ## 5. Phiên bản và cách nâng
 
