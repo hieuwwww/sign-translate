@@ -33,15 +33,17 @@ class Candidate:
     review: str = 'unreviewed'
 
 
-def isolated(root: Path, sentences: list[str], inventory: dict[str, str]) -> list[Candidate]:
+def isolated(root: Path, sentences: list[str], inventory: dict[str, str] | None) -> list[Candidate]:
+    """An explicit None selects the linguistic mapping alone, without checking MP4s."""
     rows = []
     for ids, signer, labels in assets.sequences():
         paths = [assets.member(signer, label) for label in labels]
-        statuses = [inventory.get(path, 'missing') or 'ok' for path in paths]
+        statuses = (['unchecked'] * len(paths) if inventory is None else
+                    [inventory.get(path, 'missing') or 'ok' for path in paths])
         files = [str(root / path) for path in paths]
         for index in ids:
             issues = [f'{label}: {status}' for label, status in zip(labels, statuses)
-                      if status != 'ok']
+                      if inventory is not None and status != 'ok']
             if index == 4202:
                 issues.append('quarantined: câu nguồn không khớp nghĩa chuỗi ký hiệu')
             rows.append(Candidate(index, sentences[index - 1], signer, labels, files,
@@ -74,6 +76,21 @@ def lookup(candidates: list[Candidate], text: str) -> dict:
         result.update(status='preview', corpus=assets.CORPUS,
                       warning='Ghép từ các ký hiệu rời, chưa được duyệt nghĩa cả câu.')
     return result
+
+
+def resolve(rows: list[Candidate], text: str) -> dict:
+    """Resolve meaning without looking at which derivatives happen to exist."""
+    match = lookup(rows, text)
+    if match['status'] != 'not_found':
+        return {**match, 'kind': 'sentence'}
+
+    query = key(text)
+    variants = {(row.signer, label) for row in rows for label in row.labels
+                if query in (key(label), key(label.replace('_', ' ')))}
+    if not variants:
+        return match
+    signer, label = min(variants, key=lambda pair: (pair[0] != 'S010', pair))
+    return dict(status='preview', kind='label', ids=[], signer=signer, labels=[label], region=REGION)
 
 
 def priorities() -> list[dict]:

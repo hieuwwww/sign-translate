@@ -103,6 +103,24 @@ def _frame(pose: Pose) -> None:
     dimensions.width = dimensions.height = size
 
 
+def stitch(poses: list[Pose], *, spans: list[tuple[int, int]] | None = None) -> Pose:
+    if spans is None:
+        spans = [signing_span(item) for item in poses]
+    joined = concatenate_poses(poses, signing_spans=spans, max_sign_seconds=MAX_SIGN_SECONDS)
+    validate(joined)
+    _frame(joined)
+    return joined
+
+
+def binary(poses: list[Pose]) -> tuple[bytes, int, float]:
+    joined = stitch(poses)
+    stream = BytesIO()
+    joined.write(stream)
+    payload = stream.getvalue()
+    checked = decode(payload, joined)
+    return payload, len(checked.body), float(checked.body.fps)
+
+
 def _encode(result: dict, path: Path) -> dict:
     poses = []
     spans = []
@@ -117,9 +135,7 @@ def _encode(result: dict, path: Path) -> dict:
     try:
         # The library prints progress. Keep stdout a single JSON document for CLI clients.
         with redirect_stdout(sys.stderr):
-            joined = concatenate_poses(poses, signing_spans=spans, max_sign_seconds=MAX_SIGN_SECONDS)
-        validate(joined)
-        _frame(joined)
+            joined = stitch(poses, spans=spans)
         with path.open('wb') as stream:
             joined.write(stream)
         checked = decode(path.read_bytes(), joined)
