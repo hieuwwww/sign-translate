@@ -1,8 +1,32 @@
-# Xem thử ký hiệu Thái Nguyên từ một câu tiếng Việt
+# Tiếng Việt → Ký hiệu miền Bắc (Thái Nguyên)
 
-Chạy `python3 -m vsl` tại thư mục gốc để tra **nguyên câu**, xem thứ tự ký hiệu và xuất video cho người duyệt. Công cụ dùng mẫu ở Thái Nguyên làm mốc thử nghiệm miền Bắc. Kết quả `preview` là các clip từ rời ghép theo thứ tự trong corpus. Cần người sử dụng ký hiệu tại địa phương kiểm tra nghĩa, nét mặt và sự chuyển tiếp giữa các từ.
+Nhập **Mắt tôi bị đau.**, nhấn **Dịch** và xem khung xương ký `MẮT → TÔI → ĐAU`. Bạn cũng có thể tra một ký hiệu như `bác sĩ` hoặc `BÁC_SĨ`. App chạy trên máy, dùng Thái Nguyên làm mốc thử nghiệm miền Bắc. Mỗi kết quả là **bản xem thử** (`preview`) ghép từ các ký hiệu rời. Cần người sử dụng ký hiệu tại địa phương kiểm tra nghĩa, nét mặt và chuyển tiếp.
 
-## Chạy thử
+## Mở app
+
+[Dựng lần đầu bằng Docker Compose](DOCKER.md#1-lấy-mã-và-dựng-lần-đầu) để tải dữ liệu và tạo từ điển. Nếu đã có image B2 và từ điển, chạy tại gốc repo:
+
+```bash
+export VSL_UID="$(id -u)" VSL_GID="$(id -g)"
+docker compose up -d api frontend
+```
+
+Mở **[trang dịch cục bộ](http://127.0.0.1:8080/sign/translate/)**. Chọn một ví dụ hoặc tự nhập rồi nhấn **Dịch** (`Ctrl+Enter`). Dùng **Tạm dừng / Phát** để xem lại và **Xóa** để bắt đầu lại. Khi sửa chữ, app hủy kết quả cũ. Bạn có thể mở hoặc thả tệp `.pose` để xem riêng trong trình duyệt.
+
+| Đầu vào | Kết quả đã kiểm qua API |
+|---|---|
+| Mắt tôi bị đau. | `MẮT → TÔI → ĐAU` · S010 · 65 khung, 30 fps |
+| Tôi không biết. | `TÔI → BIẾT → KHÔNG` · S010 |
+| Cái nào là của bạn? | `CÁI → BẠN` · S010_1 |
+| Tôi biết, tôi biết. | `TÔI → BIẾT → TÔI → BIẾT` · S010 |
+| bác sĩ | `BÁC SĨ` · S010 |
+| Xin chào. | Chưa có mẫu trong từ điển này |
+
+**Độ phủ đo trên bộ dữ liệu ghim:** 94/94 clip đủ điều kiện ghép, 84/84 nhãn có mẫu. API phát được 158/158 câu và 81/81 nhãn ngoài tập câu. Ba khóa `lạnh`, `làm ơn`, `có` trùng cả hai tập và trả về câu, tổng cộng **239 đầu vào khác nhau**. Dòng 4202 bị cách ly. Đây là số mẫu chạy được, không phải điểm chính xác ngôn ngữ.
+
+App giữ dấu tiếng Việt, câu hỏi, cảm thán và phủ định. Chỉ khi không tìm thấy nguyên câu, app mới so **toàn bộ** đầu vào với nhãn. Với 10 nhãn có hai người ký, tra riêng ưu tiên `S010`; câu dùng đúng người ký của corpus. Nếu thiếu mẫu đã chọn, app báo lỗi. Câu ngoài từ điển không được ghép từ các từ đã biết. App chỉ dịch từ văn bản sang ký hiệu và không nạp bản tin.
+
+## Tra câu và xuất MP4 bằng CLI
 
 Cần Python 3.10 trở lên (thư viện chuẩn), `ffprobe` và `ffmpeg` có `libx264` để tra cứu và xuất MP4. Phần [xem khung xương](#xem-khung-xương) dùng thêm thư viện riêng.
 
@@ -39,7 +63,7 @@ uv sync --locked --python 3.11
 
 Lệnh `pose` cần `--output`, chỉ dùng chuỗi `preview` từ clip rời, không nhận `--news`. Lệnh tra đủ câu, trích MediaPipe từng clip, ghép theo đúng thứ tự và ghi JSON cùng tên. Hãy dùng tên mới cho mỗi lần xuất. Thiếu clip, không thấy bàn tay trong một clip hoặc gặp pose không hợp lệ thì dừng cả câu.
 
-Kéo tệp `.pose` vào vùng dịch trên [giao diện desktop cục bộ](http://127.0.0.1:8080/sign/translate/) sau khi khởi động `frontend`. Ô nhập văn bản của giao diện gốc chưa nối với CLI tiếng Việt. Mẫu `MẮT TÔI ĐAU` cho thấy chuyển động thân và tay, **không có điểm mặt**. Đối chiếu với MP4 khi duyệt.
+Tệp này dùng được với nút **Mở tệp .pose** trong app. Mẫu `MẮT TÔI ĐAU` cho thấy chuyển động thân và tay, **không có điểm mặt**. Đối chiếu với MP4 khi duyệt. Để tạo từ điển phục vụ ô nhập thay vì xuất từng câu, dùng `.venv/bin/python -m vsl prepare-poses` sau `prepare`, rồi [khởi động API](DOCKER.md#2-tra-câu-hoặc-ký-hiệu).
 
 ## Hàng đợi duyệt
 
@@ -71,4 +95,4 @@ python3 -m vsl lookup 'Xin chào.' --news .vsl/local/samples.csv
 
 - [ViSign-V1, Hoang Diep Nguyen và cộng sự](https://zenodo.org/records/23457803), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): `region_03`, góc `front`. Video mẫu rời ghép các clip nguyên vẹn theo thứ tự, bỏ âm thanh, mã hóa lại H.264.
 - [Parallel-Corpus-Vie-VSL, BichDiep](https://github.com/BichDiep/Parallel-Corpus-Vie-VSL/tree/f57558c3fa79ced8a961cba825157c573fd4c74d): câu nguồn `Vie10k.txt` và bảng đối chiếu dựa trên chú thích đích. Chỉ dùng cho nghiên cứu và giáo dục; trích dẫn kho khi sử dụng.
-- `python3 -m unittest discover -s tests -v` chạy kiểm thử ngoại tuyến với ZIP nhỏ và video màu tạo tạm. Dùng `.venv/bin/python -m unittest discover -s tests -v` để chạy thêm các ca trích và ghép pose với dữ liệu mô phỏng đầu ra MediaPipe. Xem [thiết kế tra câu](docs/superpowers/specs/2026-12-24-vsl-north-design.md) và [thiết kế tích hợp](docs/superpowers/specs/2026-12-24-vsl-workspace-design.md).
+- `python3 -m unittest discover -s tests -v` chạy kiểm thử ngoại tuyến với ZIP nhỏ và video màu tạo tạm. Sau `uv sync --locked --python 3.11`, dùng `.venv/bin/python -m unittest discover -s tests -v` để chạy cả kiểm thử pose và API. Xem [kiểm nhận với dữ liệu thật](DOCKER.md#4-kiểm-nhận) và [thiết kế tra cứu cục bộ](docs/superpowers/specs/2026-12-24-vsl-local-api-design.md).

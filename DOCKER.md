@@ -1,10 +1,10 @@
-# Xem một câu ký hiệu Thái Nguyên bằng Docker Compose
+# Dịch tiếng Việt sang ký hiệu Thái Nguyên bằng Docker Compose
 
-`vsl` chạy CLI Python theo từng lệnh. `frontend` phục vụ ứng dụng Angular bằng nginx, chỉ tại `127.0.0.1:8080`. Trình duyệt đọc tệp `.pose` mà bạn thả vào. Hãy nhập câu tiếng Việt ở **dòng lệnh**, không dùng ô dịch trên trang. Cấu hình này thay cho stack Flask và VnCoreNLP cũ.
+`frontend` phục vụ Angular và chuyển `/api/` đến FastAPI. Chỉ nginx mở cổng trên máy, tại `127.0.0.1:8080`. `api` chỉ tham gia mạng nội bộ Compose, đọc `.vsl/` ở chế độ chỉ đọc. `vsl` dùng chung image Python với `api` và có quyền ghi để chuẩn bị dữ liệu hoặc xuất tệp theo lệnh.
 
 ## 1. Lấy mã và dựng lần đầu
 
-Cần Linux x86-64, Git, Docker Engine với BuildKit và Docker Compose. Cần mạng để lấy mã, dựng image lần đầu và chuẩn bị bộ đệm. Chạy từ bản checkout chứa `docker-compose.yml` và `uv.lock` của mốc này.
+Cần Linux x86-64, Git, Docker Engine 25+ với BuildKit và Docker Compose 2.20.2+ (`start_interval`). Cần mạng để lấy mã, dựng image lần đầu và tải dữ liệu. Chạy từ bản checkout chứa `docker-compose.yml` và `uv.lock` của mốc này.
 
 Khi clone mới, dùng `git clone --recurse-submodules URL THU_MUC` với URL hoặc đường dẫn tới repo chính **đã có commit này**, rồi vào `THU_MUC`. Để thử từ nhánh cục bộ, chạy `git clone --no-local --recurse-submodules . ../sign-translate-check` tại gốc repo. Không cần khóa SSH.
 
@@ -16,26 +16,59 @@ export VSL_UID="$(id -u)" VSL_GID="$(id -g)"
 docker compose config --quiet
 docker compose build frontend vsl
 docker compose run --rm vsl prepare
+docker compose run --rm vsl prepare-poses
 ```
 
 `git submodule status` phải có một dòng `frontend` bắt đầu bằng khoảng trắng và mã `928d49ffe223fccedca64162851d4951b9152ecc`, không có dấu `-` hoặc `+`.
 
-`prepare` tải dữ liệu [theo README](README.md#chạy-thử) hoặc kiểm tra lại bản có sẵn. Chỉ `vsl` gắn `.vsl/` vào `/app/.vsl` khi chạy. Tạo thư mục trước bằng tài khoản hiện tại. Lặp lại lệnh `export` trong mỗi shell nếu UID/GID khác `1000:1000`. Đặt đầu ra bên trong `.vsl/` để giữ tệp sau khi container thoát.
+`prepare` [lấy dữ liệu nguồn](README.md#tra-câu-và-xuất-mp4-bằng-cli) hoặc kiểm tra lại bản có sẵn. `prepare-poses` chạy ngoại tuyến, trích từng clip và lưu cặp `.pose`/`.json` theo `lexicon/region_03/<người ký>/<nhãn>` trong `.vsl/`. Mỗi mục liên kết với tệp nguồn, chỉ mục ViSign, phiên bản bộ trích và mã kiểm tra. `readable` đếm pose đọc được; `usable` đếm mẫu đủ khung tay để ghép. Khi đo lần đầu, cả hai đều là 94, `issues` rỗng. Lần hai `reused=94`, `extracted=0`.
 
-Sau khi có hai image và bộ đệm, dùng thẳng các lệnh ở mục 2. Chỉ cần dựng lại dịch vụ có mã, phiên bản hoặc cấu hình image thay đổi. Khi không có cache Docker, bước `uv sync` có thể mất nhiều phút để tải các gói xử lý hình ảnh. Dùng `docker compose --progress plain build frontend vsl` nếu cần xem chi tiết trong lần dựng đầu.
+Tạo `.vsl/` bằng tài khoản hiện tại. Lặp lại lệnh `export` trong mỗi shell nếu UID/GID khác `1000:1000`. Đặt đầu ra bên trong `.vsl/` để giữ tệp sau khi container thoát. Dùng `docker compose --progress plain build frontend vsl` để xem chi tiết khi tải gói lần đầu. Nếu đã có hai image và bản sao `.vsl/Vie10k.txt` cùng `.vsl/lexicon/` được chuẩn bị từ đúng phiên bản này, có thể đi thẳng tới mục 2 kể cả trên máy không có MP4 hoặc chỉ mục ZIP.
 
-## 2. Tạo và xem tệp
+## 2. Tra câu hoặc ký hiệu
+
+```bash
+docker compose up -d --wait api frontend
+curl -sS http://127.0.0.1:8080/api/health
+```
+
+Mở **[trang dịch](http://127.0.0.1:8080/sign/translate/)**, nhập `Mắt tôi bị đau.` hoặc `bác sĩ`, nhấn **Dịch**. Khi thiết bị bật giảm chuyển động, nhấn **Phát** để bắt đầu. Nếu còn thấy giao diện B1, để tab mở vài giây rồi tải lại: worker cũ kiểm tra `ngsw.json`, nhận 404 và tự gỡ. Dừng bằng `docker compose down`.
+
+API trả `{"status":"ready","usable":94,"total":94}` khi đủ dữ liệu lúc khởi động. `partial` nghĩa là chỉ một số mẫu dùng được; `unavailable` nghĩa là thiếu bộ câu hoặc không có mẫu đạt. Trạng thái Docker `healthy` cho biết máy chủ phản hồi, hãy đọc `/api/health` để biết độ phủ.
+
+| Phản hồi khi dịch | Cách xử lý |
+|---|---|
+| 422 | Nhập một từ hoặc câu có nội dung, tối đa 500 ký tự. |
+| 404 `not_found` | Thử một ví dụ có sẵn; kiểm tra dấu tiếng Việt và dấu hỏi. |
+| 409 `blocked` hoặc `ambiguous` | Mẫu cần đối chiếu nghĩa hoặc có nhiều cách ký. Không thay bằng cách ghép khác. |
+| 503 `unavailable` | Kiểm tra `docker compose ps` và `/api/health`. Nếu báo thiếu hoặc hỏng dữ liệu, chạy các lệnh phục hồi dưới đây. |
+
+```bash
+docker compose run --rm vsl prepare         # khi thiếu hoặc hỏng câu, chỉ mục hay MP4
+docker compose run --rm vsl prepare-poses   # kiểm và trích lại mục thiếu, hỏng hoặc lỗi thời
+docker compose restart api                  # nạp lại chỉ mục sau khi sửa
+```
+
+Nếu `prepare-poses` trả mã 2, đọc `issues` theo người ký và nhãn. Mẫu thiếu khung tay cần kiểm tra lại nguồn. Mỗi lần tra, API kiểm mã tệp pose theo chỉ mục đã nạp; mất `TÔI (S010)` sẽ chặn câu có mẫu đó dù còn `TÔI (S010_1)`. Câu đủ dữ liệu vẫn chạy. Nếu chỉ mất kết nối, dùng `docker compose up -d --wait api frontend` rồi nhấn **Dịch** lại.
+
+Để thử trực tiếp, `POST /api/translate` chỉ nhận JSON có trường `text`. Khi thành công, nội dung là `application/pose`; `X-VSL-Metadata` là JSON ASCII ghi trạng thái `preview`, loại, vùng, dòng nguồn, người ký, thứ tự nhãn, số khung, fps và ghi công. Ví dụ lưu vào tệp tạm mới:
+
+```bash
+out="$(mktemp --suffix=.pose)"
+curl --fail -sS -D - -H 'Content-Type: application/json' \
+  --data '{"text":"Mắt tôi bị đau."}' http://127.0.0.1:8080/api/translate -o "$out"
+```
+
+## 3. Xuất tệp riêng và đối chiếu video
+
+Nếu cần tệp có JSON truy nguyên, CLI B1 vẫn dùng MP4 và chỉ mục ZIP từ `prepare`. Chọn tên khác nếu đã có tệp đầu ra hoặc JSON cùng tên.
 
 ```bash
 docker compose run --rm vsl lookup 'Mắt tôi bị đau.'
 docker compose run --rm vsl pose 'Mắt tôi bị đau.' --output .vsl/poses/mat-toi-bi-dau.pose
-docker compose up -d frontend
 ```
 
-1. Tìm `.vsl/poses/mat-toi-bi-dau.pose` trên máy. Bật hiển thị tệp ẩn nếu cần. Tệp `.json` bên cạnh lưu nguồn, thứ tự clip, người ký, phiên bản, phép biến đổi và trạng thái duyệt. Chọn tên khác nếu đã có một trong hai tệp.
-2. Mở [trang dịch](http://127.0.0.1:8080/sign/translate/) trên Chromium cửa sổ rộng. Nếu cần, chuyển sang chiều **văn bản → ký hiệu** và chế độ xem khung xương (`pose`, mặc định của bản mới).
-3. Kéo **tệp `.pose`** vào khung dịch. Xem chuyển động ở bên phải. Các nhãn ngôn ngữ mặc định trên trang không xác định vùng của tệp bạn thả vào. nginx giới hạn nguồn mạng của trang; trình duyệt có thể báo chặn phông chữ và mã phân tích của upstream.
-4. Dừng giao diện bằng `docker compose down`.
+Chọn **Mở tệp .pose** hoặc kéo `.vsl/poses/mat-toi-bi-dau.pose` vào vùng dịch. Bật hiển thị tệp ẩn nếu cần. Tệp chỉ được đọc trong trình duyệt. JSON bên cạnh lưu nguồn, thứ tự clip, người ký, phiên bản, phép biến đổi và trạng thái duyệt.
 
 Để kiểm tra trích và ghép khi container **không có mạng**, thay lệnh `pose` bằng lệnh sau, dùng bộ đệm đã chuẩn bị:
 
@@ -45,8 +78,6 @@ docker run --rm --network none --user "$(id -u):$(id -g)" \
   pose 'Mắt tôi bị đau.' --output .vsl/poses/kiem-tra.pose
 ```
 
-## 3. Đọc kết quả
-
 Ví dụ dòng 316 là `preview`: `MẮT → TÔI → ĐAU`, ba clip `S010/front` ở Thái Nguyên. Ba clip có 47, 40 và 48 khung hình ở 30 fps. Thư viện ghép cắt bớt phần chuẩn bị và làm mượt chuyển tiếp. Trong lần thử này MP4 có 135 khung, còn `.pose` có 65 khung ở 30 fps. Tọa độ có thể chênh lệch nhỏ giữa các lần trích. Khung vuông được căn một lần cho toàn bộ câu để giữ trọn chuyển động. Đây là kiểm tra kỹ thuật, vẫn cần người sử dụng ký hiệu miền Bắc duyệt nghĩa.
 
 Ở lượt thử trên máy, MediaPipe không nhận được điểm mặt trong cả ba clip; riêng `MẮT` chỉ phát hiện bàn tay phải ở 28/47 khung. Vùng mờ trên mặt che một phần ngón tay. Điểm sau nội suy không thay thế bằng chứng từ video gốc. Để đối chiếu với video ghép nguyên clip, chạy:
@@ -55,11 +86,27 @@ Ví dụ dòng 316 là `preview`: `MẮT → TÔI → ĐAU`, ba clip `S010/front
 docker compose run --rm vsl lookup 'Mắt tôi bị đau.' --output .vsl/previews/doi-chieu.mp4
 ```
 
-## 4. Phiên bản và cách nâng
+## 4. Kiểm nhận
+
+Khi app đang chạy và có bộ dữ liệu đã chuẩn bị, kiểm tra từ gốc repo với uv, FFmpeg và Node.js 22.22.1. Hai lệnh `npm` và `playwright-core install` cần mạng nếu máy chưa có các gói và Chromium. Bài kiểm giao diện dùng tệp B1 ở mục 3; có thể đặt `VSL_POSE` trỏ tới tệp `.pose` hợp lệ khác.
+
+```bash
+uv sync --locked --python 3.11
+.venv/bin/python -m unittest discover
+.venv/bin/python -m tests.check_coverage
+tools="$(mktemp -d)"
+npm install --prefix "$tools" playwright-core@1.65.1
+"$tools/node_modules/.bin/playwright-core" install chromium
+NODE_PATH="$tools/node_modules" node tests/local-ui.cjs
+```
+
+`tests.check_coverage` đối chiếu HTTP với `Vie10k.txt` và bảng ghép, kiểm từng pose trả về, báo từng mục lỗi. Kết quả đo: 94/94 pose, 84/84 nhãn, 158/158 câu, 81/81 nhãn ngoài tập câu, 3/3 trường hợp trùng ưu tiên câu, 4202 trả `409 blocked`. `tests/local-ui.cjs` chặn yêu cầu ngoài origin và thử nhập, phát, tạm dừng, thay câu, lỗi, mở tệp và màn hình nhỏ.
+
+## 5. Phiên bản và cách nâng
 
 Môi trường đã thử: Linux x86-64, Git 2.53.0, Docker Engine 29.8.1, Compose 5.5.1, FFmpeg 5.1.9 trong image `vsl`, Chromium 159 trên máy.
 
-- **Giao diện:** [fork](https://github.com/hieuwwww/sign-translate-ui) của [sign/translate](https://github.com/sign/translate), `pose-viewer` 1.2.0 theo `package-lock.json`. Dựng bằng Node 22.22.1, phục vụ bằng nginx 1.28. `npm ci` không chạy các hook cài đặt, các bước tạo tài nguyên chạy riêng. Chỉ trong image build, Git chuyển các URL SSH công khai sang HTTPS. Xem [giấy phép](frontend/LICENSE.md).
-- **Python:** image Python 3.11.15, uv 0.12.23, `pose-format[mediapipe]` 0.15.0, MediaPipe 0.10.21 và `spoken-to-signed` từ commit `293490b751046de3628ae4fad801a1c7e8c84246`. `pyproject.toml` và `uv.lock` chỉ phục vụ môi trường pose. Để nâng, sửa bản ghim trong `pyproject.toml`, chạy `uv lock --python 3.11`, `uv sync --locked --python 3.11` và `.venv/bin/python -m unittest discover -s tests -v`.
+- **Giao diện:** [fork](https://github.com/hieuwwww/sign-translate-ui) của [sign/translate](https://github.com/sign/translate), `pose-viewer` 1.2.0 theo `package-lock.json`. Dựng bằng Node 22.22.1, phục vụ bằng nginx 1.28. Docker dùng trình dựng, theme và thư viện của fork với mã Angular trong `local-ui/` của repo chính. `npm ci` tắt hook cài đặt. Chỉ trong image build, Git chuyển các URL SSH công khai sang HTTPS. Xem [giấy phép](frontend/LICENSE.md).
+- **Python:** image Python 3.11.15, uv 0.12.23, `pose-format[mediapipe]` 0.15.0, MediaPipe 0.10.21 và `spoken-to-signed` từ commit `293490b751046de3628ae4fad801a1c7e8c84246`. `pyproject.toml` và `uv.lock` khóa môi trường pose, FastAPI, Uvicorn và các gói kiểm thử. Để nâng, sửa bản ghim trong `pyproject.toml`, chạy `uv lock --python 3.11`, `uv sync --locked --python 3.11` và `.venv/bin/python -m unittest discover -s tests -v`. Dựng lại `vsl`, kiểm tra lại `prepare-poses` và chạy `docker compose up -d --wait api frontend`.
 - **Nâng giao diện:** trong `frontend/`, kiểm tra `git remote -v`. Giữ `origin` là fork; nếu thiếu, thêm `git remote add upstream https://github.com/sign/translate.git`. Lấy `git fetch upstream` và tích hợp trên nhánh của fork. Chỉ cập nhật gitlink ở repo chính khi SHA đã có trên nhánh bền vững của fork. Không dùng `git submodule update --remote` khi dựng. Nếu lần đầu clone nông, cần `git fetch --unshallow origin` trước khi hợp nhất lịch sử.
 - Mỗi lần nâng, dựng lại bằng Compose rồi thử clone đệ quy và xem câu mẫu từ đầu. Không thêm `.vsl/` hoặc `.venv/` vào Git.
