@@ -10,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import assets, catalog, lexicon, pose, video
+from . import assets, catalog, lexicon, pose, qipedc, video
 
 
 class Translation(BaseModel):
@@ -30,6 +30,10 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
         rows = catalog.isolated(root, assets.sentences(root), None)
     except (OSError, ValueError):
         rows = []
+    try:
+        entries = qipedc.load(root)
+    except (OSError, ValueError):
+        entries = None
     index = lexicon.load(root)
     total = len(lexicon.keys())
     # Bound simultaneous allocations of full MediaPipe tensors per API process.
@@ -46,6 +50,16 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
     @app.exception_handler(RequestValidationError)
     async def invalid_input(request: Request, exc: RequestValidationError):
         return error(422, 'invalid_text', 'Hãy nhập một từ hoặc câu tiếng Việt, tối đa 500 ký tự.')
+
+    @app.post('/api/dictionary')
+    @app.post('/api/dictionary/')
+    def dictionary(body: Translation) -> Response:
+        if not body.text.strip():
+            return error(422, 'invalid_text', 'Hãy nhập một từ hoặc câu tiếng Việt.')
+        if entries is None:
+            return error(503, 'unavailable', 'Không tra được QIPEDC. Hãy chạy prepare-qipedc và khởi động lại API.')
+        matches = entries.get(qipedc.key(body.text), [])
+        return JSONResponse({'source': 'QIPEDC', 'entries': matches}, headers={'Cache-Control': 'no-store'})
 
     @app.post('/api/translate')
     @app.post('/api/translate/')

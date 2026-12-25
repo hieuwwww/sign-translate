@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from tests.test_lexicon import HAS_POSE, prepare_clips
 from tests.test_pose import TEXT, sample
-from vsl import assets, catalog
+from vsl import assets, catalog, qipedc
 
 
 def sentences():
@@ -61,6 +61,43 @@ class TranslationTests(unittest.TestCase):
 
     def post(self, text):
         return self.client.post('/api/translate', json={'text': text})
+
+    def test_dictionary(self):
+        from fastapi.testclient import TestClient
+        from vsl.api import create_app
+
+        entry = dict(id='D0151B', word='ông bà', description='Quan hệ gia đình.',
+                     region='B', tl='Danh từ', type=0)
+        with patch.object(qipedc, 'load', return_value={'ông bà': [entry]}):
+            app = create_app(self.root)
+        # The catalog exists only at startup. Neither pose data nor a network is needed to look up entries.
+        with TestClient(app) as client:
+            for path in ('/api/dictionary', '/api/dictionary/'):
+                query = unicodedata.normalize('NFD', ' ÔNG_BÀ . ')
+                result = client.post(path, json={'text': query}, follow_redirects=False)
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(result.headers['cache-control'], 'no-store')
+                self.assertEqual(result.json(), {'source': 'QIPEDC', 'entries': [entry]})
+            for text in ('ông', 'bà', 'ông bà?', 'Chào ông bà Bowman.', 'ong ba', 'à' * 500):
+                result = client.post('/api/dictionary', json={'text': text})
+                self.assertEqual(result.json(), {'source': 'QIPEDC', 'entries': []})
+            for bad in ({'text': '  \n'}, {'text': 3}, {'text': 'á' * 501}, {'text': 'ông bà', 'file': 'a'}):
+                self.assertEqual(client.post('/api/dictionary', json=bad).status_code, 422)
+
+    def test_dictionary_unavailable(self):
+        from fastapi.testclient import TestClient
+        from vsl.api import create_app
+
+        cache = self.root / 'qipedc/index.json'
+        cache.parent.mkdir()
+        cache.write_bytes(b'{"data":[]}')
+        with patch.object(assets, 'sentences', return_value=sentences()), TestClient(create_app(self.root)) as broken:
+            for client in (self.client, broken):
+                result = client.post('/api/dictionary', json={'text': 'cấp cứu'})
+                self.assertEqual(result.status_code, 503)
+                self.assertIn('QIPEDC', result.json()['message'])
+                self.assertNotIn(str(self.root), result.text)
+                self.assertEqual(client.post('/api/translate', json={'text': TEXT}).status_code, 200)
 
     def test_trailing_slashes_do_not_redirect(self):
         for method, path, body in [('GET', '/api/health/', None), ('POST', '/api/translate/', {'text': TEXT})]:
