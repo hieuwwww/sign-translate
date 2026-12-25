@@ -62,6 +62,17 @@ class TranslationTests(unittest.TestCase):
     def post(self, text):
         return self.client.post('/api/translate', json={'text': text})
 
+    def test_trailing_slashes_do_not_redirect(self):
+        for method, path, body in [('GET', '/api/health/', None), ('POST', '/api/translate/', {'text': TEXT})]:
+            with self.subTest(path=path):
+                result = self.client.request(method, path, json=body, follow_redirects=False)
+                self.assertEqual(result.status_code, 200)
+                self.assertNotIn('location', result.headers)
+                if body:
+                    self.assertEqual(json.loads(result.headers['x-vsl-metadata'])['ids'], [316])
+                else:
+                    self.assertEqual(result.json()['usable'], 10)
+
     def test_sentence(self):
         from pose_format import Pose
 

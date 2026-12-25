@@ -24,7 +24,8 @@ def error(status: int, code: str, message: str) -> JSONResponse:
 
 
 def create_app(root: Path = Path('.vsl')) -> FastAPI:
-    app = FastAPI(openapi_url=None)
+    # Automatic redirects behind nginx would send clients to the Docker hostname.
+    app = FastAPI(openapi_url=None, redirect_slashes=False)
     try:
         rows = catalog.isolated(root, assets.sentences(root), None)
     except (OSError, ValueError):
@@ -35,6 +36,7 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
     workers = BoundedSemaphore(2)
 
     @app.get('/api/health')
+    @app.get('/api/health/')
     def health():
         status = 'ready' if len(index) == total else 'partial'
         if not rows or not index:
@@ -46,6 +48,7 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
         return error(422, 'invalid_text', 'Hãy nhập một từ hoặc câu tiếng Việt, tối đa 500 ký tự.')
 
     @app.post('/api/translate')
+    @app.post('/api/translate/')
     def translate(body: Translation) -> Response:
         if not body.text.strip():
             return error(422, 'invalid_text', 'Hãy nhập một từ hoặc câu tiếng Việt.')
