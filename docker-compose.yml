@@ -5,15 +5,41 @@ services:
       dockerfile: docker/frontend.Dockerfile
     ports:
       - "127.0.0.1:8080:80"
+    networks: [default, local]
+    depends_on:
+      api:
+        condition: service_healthy
 
   vsl:
+    image: &python-image "${COMPOSE_PROJECT_NAME:-sign-translate}-vsl"
     build:
       context: .
       dockerfile: docker/vsl.Dockerfile
-    user: "${VSL_UID:-1000}:${VSL_GID:-1000}"
+    user: &python-user "${VSL_UID:-1000}:${VSL_GID:-1000}"
     volumes:
-      - type: bind
+      - &data
+        type: bind
         source: ./.vsl
         target: /app/.vsl
         bind:
           create_host_path: false
+
+  api:
+    image: *python-image
+    pull_policy: never
+    user: *python-user
+    entrypoint: ["uvicorn", "vsl.api:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+    networks: [local]
+    volumes:
+      - <<: *data
+        read_only: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/health', timeout=2)"]
+      interval: 15s
+      start_period: 15s
+      start_interval: 2s
+      timeout: 4s
+
+networks:
+  local:
+    internal: true

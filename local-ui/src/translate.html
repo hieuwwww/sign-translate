@@ -1,0 +1,87 @@
+<header>
+  <h1><img src="assets/logo.svg" alt="" width="27" height="30"> Dịch ký hiệu</h1>
+  <input type="file" accept=".pose" #picker hidden
+    (change)="picker.files?.[0] && open(picker.files![0]); picker.value = ''">
+  <button class="open" type="button" (click)="picker.click()">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19V5h7l2 3h9v11H3Zm0 0 3-8h15"/></svg>
+    Mở tệp .pose
+  </button>
+</header>
+
+<main [class.dragging]="dragging()" (drop)="drop($event)"
+  (dragover)="$event.preventDefault(); dragging.set(true)" (dragleave)="dragging.set(false)">
+  <div class="direction">
+    <label for="vietnamese">Tiếng Việt</label>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
+    <h2 id="target">Ký hiệu miền Bắc (Thái Nguyên)</h2>
+  </div>
+
+  <form action="/api/translate" method="post" novalidate (submit)="$event.preventDefault(); translate()">
+    <textarea id="vietnamese" name="text" required #input [value]="text()" (input)="edit(input.value)" rows="4"
+      maxlength="500" placeholder="Nhập một từ hoặc câu…" spellcheck="false" autocomplete="off"
+      [attr.aria-invalid]="invalidText()" [attr.aria-describedby]="invalidText() ? 'error' : null"
+      (keydown)="submitShortcut($event)"></textarea>
+    <div class="actions">
+      <span class="count">{{ text().length }} / 500</span>
+      <button type="button" (click)="reset()" [disabled]="!text() && !preview() && !error()">Xóa</button>
+      <button class="primary" type="submit" [disabled]="loading()">Dịch</button>
+    </div>
+    <div class="examples">
+      <h3>Thử với câu hoặc từ có sẵn</h3>
+      @for (example of examples; track example) {
+        <button type="button" (click)="edit(example); input.focus()">{{ example }}</button>
+      }
+    </div>
+    <p id="error" role="alert" aria-atomic="true">{{ error() }}</p>
+  </form>
+
+  <section aria-labelledby="target" [attr.aria-busy]="loading()">
+    @if (loading()) {
+      <progress aria-label="Đang tải ký hiệu"></progress>
+    }
+    @for (item of preview() ? [preview()!] : []; track item.url) {
+      <pose-viewer #viewer role="img" [attr.aria-label]="item.name" autoplay="false" loop="true" (firstRender$)="start(item)"
+        background="#f6f5f4" width="100%" aspect-ratio="1" [attr.src]="item.url"></pose-viewer>
+      @if (!loading()) {
+        <div class="player">
+          <div>
+            <strong>{{ item.name }}</strong>
+            @if (item.metadata; as meta) {
+              <span>Bản xem thử · {{ meta.signer }}</span>
+            } @else {
+              <span>Tệp trên máy</span>
+            }
+          </div>
+          <button type="button" (click)="toggle()">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              @if (playing()) { <path d="M8 5v14m8-14v14"/> } @else { <path d="M6 4v16l13-8Z"/> }
+            </svg>
+            {{ playing() ? 'Tạm dừng' : 'Phát' }}
+          </button>
+        </div>
+      }
+    } @empty {
+      @if (!loading()) {
+        <div class="empty">
+          <svg viewBox="0 0 64 64" aria-hidden="true">
+            <circle cx="32" cy="13" r="8"/><path d="M15 55V39c0-7 5-12 12-12h10c7 0 12 5 12 12v16M22 55V42m20 13V42"/>
+            <path d="M5 18V9a4 4 0 0 1 4-4h9m28 0h9a4 4 0 0 1 4 4v9M5 46v9a4 4 0 0 0 4 4h9m28 0h9a4 4 0 0 0 4-4v-9"/>
+          </svg>
+          <p>Chuyển động ký hiệu sẽ hiện ở đây.</p>
+          <button type="button" (click)="edit(examples[0]); translate()">Xem thử “Mắt tôi bị đau.”</button>
+        </div>
+      }
+    }
+  </section>
+</main>
+
+<footer>
+  <p>Chỉ tra được các câu và từ có sẵn. Bản ghép chưa được duyệt nghĩa và có thể thiếu nét mặt.</p>
+  <details>
+    <summary>Nguồn dữ liệu và giấy phép</summary>
+    @if (preview()?.metadata; as meta) { <p>{{ meta.attribution }}</p> }
+    <p>Giao diện cục bộ tùy chỉnh từ Rylo Translate © 2022 Nagish Inc.
+      <a href="LICENSE.md">Giấy phép giao diện</a> · <a href="3rdpartylicenses.txt">Thư viện</a>
+    </p>
+  </details>
+</footer>

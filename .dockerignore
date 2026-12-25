@@ -5,6 +5,7 @@
 !docs/research/visign-thai-nguyen.csv
 !docs/research/vsl-news-gaps.csv
 !docker/nginx.conf
+!local-ui/**
 !frontend/package.json
 !frontend/package-lock.json
 !frontend/.npmrc

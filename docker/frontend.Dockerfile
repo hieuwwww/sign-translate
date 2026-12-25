@@ -11,10 +11,15 @@ COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
 # development installs' lifecycle hooks (including the obsolete libvips downloader).
 RUN --mount=type=cache,target=/root/.npm npm_config_ignore_scripts=true npm ci --no-audit --no-fund
 
-COPY frontend/ ./
-RUN npm run generate:base-path && npm run generate:terms && npm run generate:privacy \
-    && npm run generate:licenses && npm run build
+# Local entry point: keep the fork's pinned viewer, theme and build tooling
+# without starting its cloud app, SSR, analytics or service worker.
+COPY frontend/tsconfig.json frontend/LICENSE.md ./
+COPY frontend/src/theme/ionic-variables.scss src/theme/
+COPY frontend/src/assets/icons/logo.svg src/assets/
+COPY local-ui/ ./
+RUN ./node_modules/.bin/ng build
 
 FROM nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
 COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist/sign-translate/browser/ /usr/share/nginx/html/sign/translate/
+COPY --from=build /app/LICENSE.md /app/dist/sign-translate/3rdpartylicenses.txt /usr/share/nginx/html/sign/translate/
