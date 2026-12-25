@@ -44,7 +44,7 @@
         background="#f6f5f4" width="100%" aspect-ratio="1" [attr.src]="item.url"></pose-viewer>
       @if (!loading()) {
         <div class="player">
-          <div>
+          <div class="caption">
             <strong>{{ item.name }}</strong>
             @if (item.metadata; as meta) {
               <span>Bản xem thử · {{ meta.signer }}</span>
@@ -52,6 +52,12 @@
               <span>Tệp trên máy</span>
             }
           </div>
+          <label for="speed">Tốc độ</label>
+          <select id="speed" #rate (change)="changeSpeed(rate.value)">
+            @for (value of speeds; track value) {
+              <option [value]="value" [selected]="value === speed()">{{ value.toString().replace('.', ',') }}×</option>
+            }
+          </select>
           <button type="button" (click)="toggle()">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               @if (playing()) { <path d="M8 5v14m8-14v14"/> } @else { <path d="M6 4v16l13-8Z"/> }

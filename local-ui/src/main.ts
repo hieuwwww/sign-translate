@@ -15,6 +15,17 @@ interface Preview {
   metadata?: Metadata;
 }
 
+const speeds = [0.25, 0.5, 0.75, 1, 1.25, 1.5];
+const speedKey = 'vsl.playbackRate';
+
+function initialSpeed(): number {
+  try {
+    const stored = Number(localStorage.getItem(speedKey));
+    if (speeds.includes(stored)) return stored;
+  } catch { /* Browser storage is optional. */ }
+  return 0.75;
+}
+
 @Component({
   selector: 'app-translate',
   templateUrl: './translate.html',
@@ -26,6 +37,8 @@ class TranslateComponent implements OnDestroy {
   readonly preview = signal<Preview | null>(null);
   readonly loading = signal(false);
   readonly playing = signal(false);
+  readonly speeds = speeds;
+  readonly speed = signal(initialSpeed());
   readonly error = signal('');
   readonly invalidText = signal(false);
   readonly dragging = signal(false);
@@ -59,6 +72,7 @@ class TranslateComponent implements OnDestroy {
       if (!(frames > 1) || !(model.body.fps > 0) || (preview.metadata && frames !== preview.metadata.frames)) {
         throw new Error('Invalid pose');
       }
+      viewer.playbackRate = this.speed();
       if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
         await viewer.play();
         if (preview !== this.preview()) return;
@@ -70,6 +84,17 @@ class TranslateComponent implements OnDestroy {
     } catch {
       if (preview === this.preview()) this.playbackError();
     }
+  }
+
+  changeSpeed(value: string): void {
+    const rate = Number(value);
+    if (!speeds.includes(rate)) return;
+    this.speed.set(rate);
+    const viewer = this.viewer()?.nativeElement;
+    if (viewer) viewer.playbackRate = rate;
+    try {
+      localStorage.setItem(speedKey, String(rate));
+    } catch { /* Keep the in-memory selection for this visit. */ }
   }
 
   async toggle() {

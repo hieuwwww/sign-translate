@@ -32,6 +32,7 @@ async function testLocalTranslation(page) {
   const alert = page.getByRole('alert');
   const play = action('Phát');
   const pause = action('Tạm dừng');
+  const speed = page.getByRole('combobox', {name: 'Tốc độ'});
   const waitForText = text => page.waitForFunction(value => document.querySelector('textarea').value === value, text);
   assert.equal(await input.count(), 1, 'Thiếu ô nhập Tiếng Việt');
   assert.equal(await page.locator('html').getAttribute('lang'), 'vi');
@@ -68,7 +69,35 @@ async function testLocalTranslation(page) {
     assert.ok(frames > 1);
   }
 
+  async function checkSpeed() {
+    assert.equal(await speed.count(), 1, 'Thiếu bộ chọn Tốc độ');
+    assert.equal(await speed.inputValue(), '0.75');
+    assert.equal(await viewer.evaluate(v => v.playbackRate), 0.75);
+    const before = posts.length;
+    const url = await viewer.getAttribute('src');
+    await speed.selectOption('0.5');
+    assert.equal(await viewer.evaluate(v => v.playbackRate), 0.5);
+    const measured = await viewer.evaluate(async v => {
+      const start = performance.now(), t = v.currentTime;
+      while (performance.now() - start < 500) await new Promise(requestAnimationFrame);
+      const delta = v.currentTime - t;
+      return (delta < 0 ? v.duration + delta : delta) * 1000 / (performance.now() - start);
+    });
+    assert.ok(measured > 0.35 && measured < 0.65, `Tốc độ thực tế ${measured}`);
+    await pause.click();
+    await play.waitFor();
+    const time = await viewer.evaluate(v => v.currentTime);
+    await speed.press('ArrowUp');
+    assert.equal(await speed.inputValue(), '0.25');
+    assert.deepEqual(await viewer.evaluate(v => [v.playbackRate, v.paused, v.currentTime]), [0.25, true, time]);
+    assert.equal(await viewer.getAttribute('src'), url);
+    assert.equal(posts.length, before);
+    await play.click();
+    await pause.waitFor();
+  }
+
   await checkPreview(sentence, 'MẮT → TÔI → ĐAU');
+  await checkSpeed();
   await pause.click();
   await play.waitFor();
   assert.equal(await viewer.evaluate(v => v.paused), true);
@@ -127,6 +156,7 @@ async function testLocalTranslation(page) {
   assert.equal(await viewer.count(), 0);
   await picker.setInputFiles(file);
   await pause.waitFor();
+  assert.equal(await viewer.evaluate(v => v.playbackRate), 0.25);
   assert.equal(await input.inputValue(), '');
   await action('Xóa').click();
   await page.evaluate(base64 => {
@@ -146,11 +176,30 @@ async function testLocalTranslation(page) {
   await action(sentence).click();
   await waitForText(sentence);
   await checkPreview('Tôi bị đau mắt.', 'TÔI → ĐAU → MẮT');
+  assert.equal(await speed.inputValue(), '0.25');
+  assert.equal(await viewer.evaluate(v => v.playbackRate), 0.25);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.setViewportSize({width: 320, height: 700});
+  await page.emulateMedia({reducedMotion: 'reduce', colorScheme: 'dark'});
+  await page.evaluate(() => localStorage.setItem('vsl.playbackRate', '999'));
+  for (const blocked of [false, true]) {
+    if (blocked) await page.addInitScript(() => Object.defineProperty(window, 'localStorage', {
+      get() { throw new DOMException('Storage blocked', 'SecurityError'); },
+    }));
+    await page.reload();
+    await page.getByRole('button', {name: /Xem thử/}).click();
+    await play.waitFor();
+    assert.equal(await speed.inputValue(), '0.75');
+    await speed.selectOption('1.5');
+    assert.deepEqual(await viewer.evaluate(v => [v.paused, v.playbackRate]), [true, 1.5]);
+    await play.click();
+    await pause.waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
   assert.deepEqual(await page.evaluate(() => window.violations), []);
   assert.deepEqual(errors, []);
   assert.deepEqual(outbound, []);
-  console.log('OK: Vietnamese input, local POST, playback, errors, replacement, files, mobile, 0 external requests');
+  console.log('OK: Vietnamese input, playback speed, errors, files, mobile, reduced motion, storage, 0 external requests');
 }
 
 (async () => {
