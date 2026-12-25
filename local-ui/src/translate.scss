@@ -120,7 +120,8 @@ progress { position: absolute; width: 140px; z-index: 1; }
 .empty button:hover:not(:disabled) { background: #eee7e1; }
 .empty button:focus-visible { outline-color: #934105; }
 pose-viewer { display: block; width: min(100%, 58vh, 552px); aspect-ratio: 1; overflow: hidden; }
-pose-viewer[hidden] { display: none; }
+// display:none makes pose-viewer cache a zero canvas size until its next resize notification.
+pose-viewer[inert] { position: absolute; visibility: hidden; content-visibility: hidden; }
 section[aria-busy=true] pose-viewer { visibility: hidden; }
 .dictionary-only { background: var(--panel); }
 .screen { display: grid; place-items: center; width: 100%; position: relative; }

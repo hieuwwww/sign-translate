@@ -250,6 +250,28 @@ async function testDictionary(page) {
     assert.equal(await pose.isVisible(), false);
   }
 
+  async function returnToPausedPose(rate) {
+    // Let the viewer finish its scheduled redraw before comparing the paused frames.
+    const frame = () => pose.locator('canvas').evaluate(async c => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      return c.toDataURL();
+    });
+    await play.waitFor();
+    const stopped = await pose.evaluate(v => v.currentTime);
+    const before = await frame();
+    assert.notEqual(before, 'data:,');
+    await watch.click();
+    await checkClip('W03990');
+    await speed.selectOption(rate);
+    await button('Quay lại bản xem thử').click();
+    await pose.waitFor();
+    assert.deepEqual(await pose.evaluate(v => [v.paused, v.currentTime, v.playbackRate]), [true, stopped, Number(rate)]);
+    const after = await frame();
+    assert.notEqual(after, 'data:,', 'Khung pose trống khi quay lại từ video');
+    assert.ok(after === before, 'Phải hiện đúng khung đã dừng');
+    assert.equal(await video.count(), 0);
+  }
+
   await submit(sentence);
   await pause.waitFor();
   await speed.selectOption('0.5');
@@ -284,21 +306,24 @@ async function testDictionary(page) {
   const blob = await pose.getAttribute('src');
   assert.equal(await pose.evaluate(v => v.playbackRate), 1.25);
   await page.getByText(/Không ghi vùng/).waitFor();
+  await page.waitForFunction(() => document.querySelector('pose-viewer').currentTime > 0.1);
+  await pause.click();
+  await returnToPausedPose('0.75');
+  assert.equal(await pose.getAttribute('src'), blob);
+  await play.click();
+  await pause.waitFor();
   await watch.click();
   await checkClip('W03990');
   assert.equal(await pose.evaluate(v => v.paused), true);
-  await speed.selectOption('0.75');
-  await button('Quay lại bản xem thử').click();
-  await pose.waitFor();
-  assert.equal(await pose.getAttribute('src'), blob);
-  assert.equal(await pose.evaluate(v => v.playbackRate), 0.75);
-  assert.equal(await video.count(), 0);
   assert.deepEqual(translations, [sentence, 'ông bà', 'xin lỗi']);
   assert.deepEqual(queries, ['ông bà', 'xin lỗi']);
   assert.deepEqual([...new Set(outbound)], [media('D0151B'), media('W03990')]);
 
   await page.setViewportSize({width: 320, height: 700});
   await page.emulateMedia({colorScheme: 'dark', reducedMotion: 'reduce'});
+  await submit('xin lỗi');
+  await watch.waitFor();
+  await returnToPausedPose('0.5');
   await submit('đặc biệt');
   await watch.nth(1).waitFor();
   assert.equal(await watch.count(), 2);
@@ -338,6 +363,19 @@ async function testDictionary(page) {
   assert.equal(await page.getByRole('link', {name: /tại nguồn/}).getAttribute('href'), media('W00432'));
   await button('Thử lại').click();
   await checkClip('W00432');
+
+  // Normalization groups these entries, but the noun and verb have different spellings.
+  await submit('lượm');
+  await watch.nth(1).waitFor();
+  const labels = () => page.locator('section').getByText(/^[Ll]ượm$/).allInnerTexts();
+  const choices = await labels();
+  await page.route(media('W02084'), route => route.abort(), {times: 1});
+  await watch.last().click();
+  await button('Thử lại').waitFor();
+  assert.deepEqual({choices, failed: await labels()}, {choices: ['Lượm', 'lượm'], failed: ['lượm', 'Lượm']});
+  await button('Thử lại').click();
+  await checkClip('W02084');
+  assert.deepEqual(await labels(), ['lượm', 'Lượm']);
 
   await submit('mệt không');
   await alert.getByText(/Chưa có mẫu/).waitFor();

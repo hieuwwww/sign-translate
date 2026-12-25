@@ -117,10 +117,8 @@ class TranslateComponent implements OnDestroy {
     const rate = Number(value);
     if (!speeds.includes(rate)) return;
     this.speed.set(rate);
-    const viewer = this.viewer()?.nativeElement;
-    if (viewer) viewer.playbackRate = rate;
-    const video = this.video()?.nativeElement;
-    if (video) video.playbackRate = rate;
+    const player = this.selected() ? this.video()?.nativeElement : this.viewer()?.nativeElement;
+    if (player) player.playbackRate = rate;
     try {
       localStorage.setItem(speedKey, String(rate));
     } catch { /* Keep the in-memory selection for this visit. */ }
@@ -147,7 +145,7 @@ class TranslateComponent implements OnDestroy {
   }
 
   watch(entry: DictionaryEntry): void {
-    this.showPose();
+    this.resetVideo();
     void this.viewer()?.nativeElement.pause();
     this.selected.set(entry);
     // Mount and play within this user gesture, including on mobile browsers.
@@ -195,17 +193,23 @@ class TranslateComponent implements OnDestroy {
     this.playing.set(false);
   }
 
-  showPose(): void {
+  private resetVideo(): void {
     this.releaseVideo();
     this.selected.set(null);
     this.videoFailed.set(false);
+  }
+
+  showPose(): void {
+    this.resetVideo();
+    const viewer = this.viewer()?.nativeElement;
+    if (viewer) viewer.playbackRate = this.speed();
   }
 
   private clearPreview() {
     clearTimeout(this.playbackTimeout);
     this.request?.abort();
     this.request = undefined;
-    this.showPose();
+    this.resetVideo();
     this.entries.set([]);
     const current = this.preview();
     if (current) URL.revokeObjectURL(current.url);

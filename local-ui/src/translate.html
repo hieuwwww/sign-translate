@@ -43,7 +43,7 @@
       <progress aria-label="Đang tải ký hiệu"></progress>
     }
     @for (pose of item ? [item] : []; track pose.url) {
-      <pose-viewer #viewer role="img" [hidden]="!!clip" [attr.aria-label]="pose.name" autoplay="false" loop="true"
+      <pose-viewer #viewer role="img" [attr.inert]="clip ? '' : null" [attr.aria-label]="pose.name" autoplay="false" loop="true"
         (firstRender$)="start(pose)" background="#f6f5f4" width="100%" aspect-ratio="1" [attr.src]="pose.url"></pose-viewer>
     }
     @for (entry of clip && !videoFailed() ? [clip] : []; track entry.id) {
@@ -83,14 +83,17 @@
         </div>
       </div>
     }
-    @if (entries().length) {
+    @let matches = displayedEntries();
+    @if (matches.length) {
       <div class="dictionary" aria-live="polite">
         @if (!dictionaryOnly) { <h3>Từ điển QIPEDC</h3> }
-        @if (!clip || videoFailed()) { <strong class="word">{{ entries()[0].word }}</strong> }
-        @for (entry of displayedEntries(); track entry.id) {
+        @for (entry of matches; track entry.id) {
           <div class="entry">
             @if (entry !== clip || videoFailed()) {
-              <p class="region" [id]="entry.id">{{ entry.region ? 'Miền Bắc (mã B)' : 'Không ghi vùng' }} · {{ entry.id }}</p>
+              <div [id]="entry.id">
+                @if ($first || entry.word !== matches[0].word) { <strong class="word">{{ entry.word }}</strong> }
+                <p class="region">{{ entry.region ? 'Miền Bắc (mã B)' : 'Không ghi vùng' }} · {{ entry.id }}</p>
+              </div>
             }
             @if (entry.description || entry.tl) {
               <p>@if (entry.tl) { <em>{{ entry.tl }}{{ entry.description ? ': ' : '' }}</em> }{{ entry.description }}</p>
