@@ -12,18 +12,20 @@ import zlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from . import assets, catalog, news, video
+from . import assets, catalog, news, qipedc, video
 
 
 def arguments():
     cli = argparse.ArgumentParser(prog='python3 -m vsl', description='Xem thử ký hiệu Thái Nguyên')
     commands = cli.add_subparsers(dest='command', required=True)
     prepare = commands.add_parser('prepare', help='Tải phần còn thiếu và kiểm tra kho mẫu')
+    dictionary = commands.add_parser('prepare-qipedc', help='Chuẩn bị danh mục QIPEDC, không tải video')
+    dictionary.add_argument('--source', type=Path, help='Đọc JSON gốc trên máy thay vì tải danh mục')
     prepare_poses = commands.add_parser('prepare-poses', help='Trích và kiểm tra từ điển pose cục bộ')
     review = commands.add_parser('review', help='Xuất hàng đợi duyệt và ưu tiên xin mẫu')
     lookup = commands.add_parser('lookup', help='Tra nguyên câu tiếng Việt')
     pose = commands.add_parser('pose', help='Xuất khung xương từ các clip ký hiệu rời')
-    for command in (prepare, prepare_poses, review, lookup, pose):
+    for command in (prepare, dictionary, prepare_poses, review, lookup, pose):
         command.add_argument('--data', type=Path, default=Path('.vsl'), help='Thư mục bộ đệm')
     for command in (review, lookup):
         command.add_argument('--news', type=Path, help='Bảng CSV chứa mẫu ký liền cục bộ')
@@ -51,6 +53,10 @@ def _candidates(root: Path, table: Path | None, text: str | None) -> list[catalo
 
 def run(args) -> int:
     root = args.data
+    if args.command == 'prepare-qipedc':
+        emit(qipedc.prepare(root, args.source))
+        return 0
+
     if args.command == 'prepare':
         state = assets.prepare(root)
         issues = {name: issue for name, issue in state.items() if issue}
