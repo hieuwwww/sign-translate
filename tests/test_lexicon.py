@@ -3,6 +3,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from contextlib import redirect_stderr, redirect_stdout
 from importlib.util import find_spec
 from pathlib import Path
@@ -15,31 +16,35 @@ HAS_POSE = find_spec('pose_format') and find_spec('spoken_to_signed')
 
 
 def prepare_clips(root, clips):
-    """Stand in for the upstream MP4 inventory and external detector only."""
-    sequences, inventory, outputs = [], {}, {}
-    for idx, ((signer, label), data) in enumerate(clips.items()):
-        name = assets.member(signer, label)
-        path = root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if not path.exists():
-            path.write_bytes(name.encode())
-        sequences.append(([idx + 1], signer, [label]))
-        inventory[name] = 'missing' if data is None else ''
-        outputs[path.resolve()] = data
+    """Exercise real member checks with a tiny archive and a detector keyed by clip bytes."""
+    sequences, outputs = [], {}
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, 'w') as z:
+        for idx, ((signer, label), data) in enumerate(clips.items()):
+            name = assets.member(signer, label)
+            source = name.encode()
+            z.writestr(name, source)
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if data is not None and not path.exists():
+                path.write_bytes(source)
+            sequences.append(([idx + 1], signer, [label]))
+            outputs[source] = data
 
     run = subprocess.run
 
     def detector(cmd, **kwargs):
         if not isinstance(cmd, list) or Path(cmd[0]).name != 'video_to_pose':
             return run(cmd, **kwargs)
-        data = outputs[Path(cmd[cmd.index('-i') + 1])]
+        data = outputs[Path(cmd[cmd.index('-i') + 1]).read_bytes()]
         Path(cmd[cmd.index('-o') + 1]).write_bytes(data)
         return subprocess.CompletedProcess(cmd, 0, b'', b'')
 
     out, err = io.StringIO(), io.StringIO()
     with patch('sys.argv', ['vsl', 'prepare-poses', '--data', str(root)]), \
             patch.object(assets, 'sequences', return_value=sequences), \
-            patch.object(assets, 'inventory', return_value=inventory), \
+            patch.object(assets, 'ZIP_SIZE', len(archive.getvalue())), \
+            patch.object(assets, '_pinned', return_value=archive.getvalue()), \
             patch('subprocess.run', side_effect=detector), redirect_stdout(out), redirect_stderr(err):
         try:
             code = __main__.main()
@@ -58,6 +63,55 @@ class DictionaryTests(unittest.TestCase):
         self.root = Path(tmp.name) / 'từ điển'
         self.clips = {('S010', 'TÔI'): sample(100), ('S010_1', 'TÔI'): sample(200)}
         self.folder = self.root / 'lexicon/region_03'
+
+    def test_unreadable_member_does_not_stop_preparation(self):
+        blocked = self.root / assets.member('S010', 'TÔI')
+        original = Path.open
+
+        def deny_read(path, mode='r', *args, **kwargs):
+            if path == blocked and mode == 'rb':
+                raise PermissionError('unreadable clip')
+            return original(path, mode, *args, **kwargs)
+
+        with patch.object(Path, 'open', deny_read):
+            code, report = prepare_clips(self.root, self.clips)
+        self.assertEqual((code, report['usable']), (2, 1))
+        issue, = report['issues']
+        self.assertEqual((issue['signer'], issue['label']), ('S010', 'TÔI'))
+        self.assertEqual((self.folder / 'S010_1/TÔI.pose').read_bytes(), self.clips['S010_1', 'TÔI'])
+
+    def test_detector_uses_the_bytes_verified_for_the_signer(self):
+        from vsl import pose
+
+        first = self.root / assets.member('S010', 'TÔI')
+        second = self.root / assets.member('S010_1', 'TÔI')
+        extract = pose.extract
+
+        def replace_during_extraction(source, dest):
+            original = first.read_bytes()
+            first.write_bytes(second.read_bytes())
+            try:
+                return extract(source, dest)
+            finally:
+                first.write_bytes(original)
+
+        with patch.object(pose, 'extract', replace_during_extraction):
+            code, report = prepare_clips(self.root, self.clips)
+        self.assertEqual((code, report['usable']), (0, 2))
+        _, retry = prepare_clips(self.root, self.clips)
+        self.assertEqual(retry['reused'], 2)
+        for (signer, label), expected in self.clips.items():
+            actual = (self.folder / signer / f'{label}.pose').read_bytes()
+            self.assertTrue(actual == expected, f'Wrong pose for {signer}/{label}')
+
+    def test_wrong_source_is_not_extracted(self):
+        first = self.root / assets.member('S010', 'TÔI')
+        first.parent.mkdir(parents=True)
+        first.write_bytes(assets.member('S010_1', 'TÔI').encode())
+        code, report = prepare_clips(self.root, self.clips)
+        self.assertEqual((code, report['extracted']), (2, 1))
+        self.assertFalse((self.folder / 'S010/TÔI.pose').exists())
+        self.assertIn('corrupt', report['issues'][0]['reason'])
 
     def test_repair(self):
         code, first = prepare_clips(self.root, self.clips)
@@ -81,7 +135,9 @@ class DictionaryTests(unittest.TestCase):
                 elif damage == 'old version':
                     index.write_text(index.read_text().replace('0.15.0', '0.14.0'))
                 else:
-                    (self.root / assets.member('S010', 'TÔI')).write_bytes(b'new MP4')
+                    record = json.loads(index.read_bytes())
+                    record['source_sha256'] = '0' * 64
+                    index.write_text(json.dumps(record))
                 if damage != 'source':
                     self.assertEqual(set(lexicon.load(self.root)), {('S010_1', 'TÔI')})
                 code, repaired = prepare_clips(self.root, self.clips)

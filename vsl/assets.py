@@ -4,6 +4,7 @@ import csv
 import io
 import os
 import zipfile
+from collections.abc import Iterator
 from hashlib import sha256
 from http.client import IncompleteRead
 from pathlib import Path
@@ -125,18 +126,23 @@ def sentences(root: Path) -> list[str]:
     return data.decode('utf-8-sig').splitlines()
 
 
-def _check(path: Path, info: zipfile.ZipInfo) -> str:
-    if not path.is_file():
-        return 'missing'
-    if path.stat().st_size != info.file_size or crc32(path.read_bytes()) != info.CRC:
-        return 'corrupt'
-    return ''
+def _read_clip(path: Path, info: zipfile.ZipInfo) -> tuple[bytes, str]:
+    try:
+        if not path.is_file():
+            return b'', 'missing'
+        with path.open('rb') as source:
+            data = source.read(info.file_size + 1)
+    except OSError:
+        return b'', 'unreadable'
+    if len(data) != info.file_size or crc32(data) != info.CRC:
+        return b'', 'corrupt'
+    return data, ''
 
 
-def _scan(root: Path, download: bool) -> dict[str, str]:
+def iter_inventory(root: Path, *, download: bool = False) -> Iterator[tuple[str, bytes, str]]:
+    """Yield the pinned member name, its verified bytes and any error, one clip at a time."""
     tail = _pinned(root / 'ViSign-v1.dir', TAIL_SHA, ARCHIVE, download)
     start = ZIP_SIZE - len(tail)
-    state = {}
     with ZipWindow(tail, start) as window, zipfile.ZipFile(window) as archive:
         # End each request at the next local header, including any data descriptor.
         offsets = sorted(i.header_offset for i in archive.infolist())
@@ -144,21 +150,20 @@ def _scan(root: Path, download: bool) -> dict[str, str]:
         for name in members():
             info = archive.getinfo(name)
             target = root / name
-            issue = _check(target, info)
-            if issue and download:
+            data, issue = _read_clip(target, info)
+            if download and issue in ('missing', 'corrupt'):
                 begin = info.header_offset
                 window.load(begin, ends[begin])
                 # The standard ZIP reader checks the local filename and CRC.
                 _save(target, archive.read(info))
-                issue = _check(target, info)
-            state[name] = issue
-    return state
+                data, issue = _read_clip(target, info)
+            yield name, data, issue
 
 
 def prepare(root: Path) -> dict[str, str]:
     _pinned(root / 'Vie10k.txt', CORPUS_SHA, CORPUS, True)
-    return _scan(root, download=True)
+    return {name: issue for name, _, issue in iter_inventory(root, download=True)}
 
 
 def inventory(root: Path) -> dict[str, str]:
-    return _scan(root, download=False)
+    return {name: issue for name, _, issue in iter_inventory(root)}

@@ -61,9 +61,8 @@ def load(root: Path) -> dict[tuple[str, str], str]:
     return result
 
 
-def _prepare_one(root: Path, signer: str, label: str) -> tuple[Pose, str]:
-    source = root / assets.member(signer, label)
-    checksum = sha256(source.read_bytes()).hexdigest()
+def _prepare_one(root: Path, signer: str, label: str, clip: bytes) -> tuple[Pose, str]:
+    checksum = sha256(clip).hexdigest()
     try:
         item, _ = _cached(root, signer, label, checksum)
         return item, 'reused'
@@ -73,7 +72,11 @@ def _prepare_one(root: Path, signer: str, label: str) -> tuple[Pose, str]:
     dest = _path(root, signer, label)
     dest.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=dest.parent) as folder:
-        tmp = Path(folder) / 'clip.pose'
+        # The detector opens its input by path. Give it only the verified bytes,
+        # even if the original MP4 changes between verification and extraction.
+        source = Path(folder) / 'clip.mp4'
+        source.write_bytes(clip)
+        tmp = source.with_suffix('.pose')
         item = pose.extract(source, tmp)
         digest = sha256(tmp.read_bytes()).hexdigest()
         record = _metadata(signer, label, checksum, digest)
@@ -87,14 +90,14 @@ def _prepare_one(root: Path, signer: str, label: str) -> tuple[Pose, str]:
 
 
 def prepare(root: Path) -> dict:
-    inventory = assets.inventory(root)
+    entries = {assets.member(*key): key for key in keys()}
     report = dict(extracted=0, reused=0, readable=0, usable=0, issues=[])
-    for signer, label in keys():
+    for member, clip, issue in assets.iter_inventory(root):
+        signer, label = entries[member]
         try:
-            issue = inventory.get(assets.member(signer, label), 'missing')
             if issue:
                 raise ValueError(f'MP4: {issue}')
-            item, action = _prepare_one(root, signer, label)
+            item, action = _prepare_one(root, signer, label, clip)
             report[action] += 1
             report['readable'] += 1
             pose.signing_span(item)
