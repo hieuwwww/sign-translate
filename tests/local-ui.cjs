@@ -85,20 +85,26 @@ async function testLocalTranslation(page) {
   await checkPreview('Tôi không biết.', 'TÔI → BIẾT → KHÔNG');
   await checkPreview('Cái nào là của bạn?', 'CÁI → BẠN', 'S010_1');
 
-  // Change input while a completed response is still held at the network boundary.
-  const delayed = Promise.withResolvers();
-  const intercepted = Promise.withResolvers();
-  await page.route(endpoint, async route => {
-    const response = await route.fetch();
-    intercepted.resolve();
-    await delayed.promise;
-    await route.fulfill({response});
-  }, {times: 1});
-  await input.fill(sentence);
-  await action('Dịch').click();
-  await intercepted.promise;
-  await input.fill('bác sĩ');
-  delayed.resolve();
+  // Hold a completed response until an edit or a file selection has superseded it.
+  async function whileTranslating(change) {
+    const delayed = Promise.withResolvers();
+    const intercepted = Promise.withResolvers();
+    await page.route(endpoint, async route => {
+      const response = await route.fetch();
+      intercepted.resolve();
+      await delayed.promise;
+      await route.fulfill({response});
+    }, {times: 1});
+    await input.fill(sentence);
+    await action('Dịch').click();
+    await intercepted.promise;
+    try {
+      await change();
+    } finally {
+      delayed.resolve();
+    }
+  }
+  await whileTranslating(() => input.fill('bác sĩ'));
   await checkPreview('bác sĩ', 'BÁC SĨ');
   await action('Xóa').click();
   await waitForText('');
@@ -112,6 +118,13 @@ async function testLocalTranslation(page) {
   const file = process.env.VSL_POSE || '.vsl/poses/mat-toi-bi-dau.pose';
   const count = posts.length;
   const picker = page.locator('input[type=file]');
+  await whileTranslating(() => picker.setInputFiles({
+    name: 'thiếu-khung.pose', mimeType: 'application/pose', buffer: fs.readFileSync(file).subarray(0, 1024),
+  }));
+  await alert.getByText(/không phát được/i).waitFor();
+  assert.equal(await input.inputValue(), sentence);
+  assert.equal(await input.getAttribute('aria-invalid'), 'false');
+  assert.equal(await viewer.count(), 0);
   await picker.setInputFiles(file);
   await pause.waitFor();
   assert.equal(await input.inputValue(), '');

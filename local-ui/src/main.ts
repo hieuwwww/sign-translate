@@ -64,6 +64,8 @@ class TranslateComponent implements OnDestroy {
         if (preview !== this.preview()) return;
         this.playing.set(true);
       }
+      // Replace the typed query only once the current local file is playable.
+      if (!preview.metadata) this.text.set('');
       this.loading.set(false);
     } catch {
       if (preview === this.preview()) this.playbackError();
@@ -161,7 +163,6 @@ class TranslateComponent implements OnDestroy {
       this.error.set('Hãy chọn một tệp .pose hợp lệ, tối đa 32 MB.');
       return;
     }
-    this.text.set('');
     this.show(file, file.name);
   }
 
