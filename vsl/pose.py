@@ -130,8 +130,9 @@ def _serialize(joined: Pose) -> tuple[bytes, int, float]:
 def compose(items: list[Pose]) -> tuple[bytes, int, float]:
     """Fit the upper body once per clip. Keep the full signing motion at its native speed."""
     fps = 30
+    transition_frames = 4
     lengths = [max(2, round(len(p.body) * fps / p.body.fps)) for p in items]
-    if sum(lengths) > MAX_COMPOSE_FRAMES:
+    if sum(lengths) + transition_frames * (len(items) - 1) > MAX_COMPOSE_FRAMES:
         raise OverflowError('Câu quá dài. Hãy chia thành các câu ngắn hơn.')
     blocks, scores = [], []
     for item, count in zip(items, lengths, strict=True):
@@ -151,7 +152,7 @@ def compose(items: list[Pose]) -> tuple[bytes, int, float]:
         confidence[:, :, 25:33] = 0  # lower legs are extrapolated well beyond the image
         # World coordinates have a separate reference frame. Exclude them from the 2D fit.
         if blocks:
-            alpha = np.arange(1, 5, dtype=np.float32)[:, None, None, None] / 5
+            alpha = np.linspace(0, 1, transition_frames + 2, dtype=np.float32)[1:-1, None, None, None]
             visible = np.minimum(scores[-1][-1:], confidence[:1])
             blocks.append((1 - alpha) * blocks[-1][-1:] + alpha * coords[:1])
             scores.append(np.repeat(visible, len(alpha), axis=0))

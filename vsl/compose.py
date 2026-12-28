@@ -13,8 +13,10 @@ VERBS = {'BIẾT', 'UỐNG', 'ĐI', 'NÓI', 'HỌC', 'NGHE', 'NHÌN', 'ĐỌC', 
 
 
 def phrase(entry: dict) -> bool:
-    return (entry['tl'].strip().casefold() not in {'câu', 'câu hỏi'} and
-            not any(c in entry['word'] for c in '?!;:') and qipedc.key(entry['word']) != 'tôi yêu bạn')
+    # QIPEDC labels “tôi yêu bạn” and “tôi yêu bạn ấy” as verbs despite being sentences.
+    return (entry['id'] not in {'W04056B', 'D0139'} and
+            entry['tl'].strip().casefold() not in {'câu', 'câu hỏi'} and
+            not any(c in entry['word'] for c in '?!;:'))
 
 
 def variant(text: str, group: list[dict], media: dict) -> dict | None:
@@ -24,7 +26,8 @@ def variant(text: str, group: list[dict], media: dict) -> dict | None:
 
 def resolve(text: str, entries: dict, media: dict, index: dict) -> dict:
     clean = ' '.join(unicodedata.normalize('NFC', text).replace('_', ' ').split())
-    question = clean.endswith('?')
+    # catalog.key strips a final period from each candidate span. Check boundaries first.
+    declarative = not any(c in clean.removesuffix('.') for c in '.?!;:,…')
     if clean.endswith(('.', '?', '!')):
         clean = clean[:-1].rstrip()
     tokens = clean.split()
@@ -68,7 +71,7 @@ def resolve(text: str, entries: dict, media: dict, index: dict) -> dict:
             signer = min(common or choices, key=lambda s: (s != 'S010', s))
             part.update(signer=signer, key=choices[signer])
     rule = 'literal'
-    if (not question and len(parts) == 3 and parts[0]['label'] in SUBJECTS and
+    if (declarative and len(parts) == 3 and parts[0]['label'] in SUBJECTS and
             parts[1]['label'] == 'KHÔNG' and parts[2]['label'] in VERBS and 'key' in parts[2]):
         parts[1], parts[2] = parts[2], parts[1]
         rule = 'negative'

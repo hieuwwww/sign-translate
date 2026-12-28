@@ -28,6 +28,9 @@ class MotionTests(PairCase):
         # Missing hands may have arbitrary coordinates, never treat them as measurements.
         frames[:, 2:23, :2] = 100
         np.testing.assert_allclose(expected, motion.features(frames, times), atol=1e-5)
+        # Sway throughout the gesture must not change the hand path relative to the shoulders.
+        frames[:, :, 0] += np.linspace(-120, 120, len(times))[:, None]
+        np.testing.assert_allclose(expected, motion.features(frames, times), atol=1e-5)
 
     def test_missing_hands(self):
         frames, times = signing()
@@ -86,9 +89,26 @@ class MotionTests(PairCase):
         self.assertEqual(post(frames[:, :-1]).status_code, 422)
         self.assertEqual(post(frames, times * 30).status_code, 422)
         self.assertEqual(post(frames[:1]).status_code, 422)
+        # Move the shoulders exactly as far as the visible hand: no actual sign.
+        sway = frames.copy()
+        sway[:, :2, 0] += np.linspace(-50, 50, len(times))[:, None]
+        rejected = post(sway)
+        self.assertEqual(rejected.status_code, 422, rejected.json())
+        self.assertIn('chuyển động', rejected.json()['message'])
         frames[:, 23:, 0] += 320
         self.assertEqual(post(frames).json()['suggestions'], [])
         for code in ['D0151', 'D0151B']:
             (self.root / qmedia.MEDIA / f'{code}.exclude').touch()
         empty = self.enterContext(TestClient(api.create_app(self.root)))
         self.assertEqual(empty.post('/api/suggest', json={'frames': frames.tolist(), 'times': times.tolist()}).status_code, 503)
+
+    def test_rejects_legacy_clip_centered_index(self):
+        entries = qipedc._index([('D0151B', 'ông bà', '', 'Danh từ', 0)])
+        self.enterContext(patch.object(qipedc, 'load', return_value=entries))
+        with patch.object(qmedia, '_download', side_effect=lambda url, dest: shutil.copyfile(self.clip, dest)):
+            qmedia.prepare(self.root, 'local', [])
+        media = api.dictionary_clips(self.root, entries)
+        keys = [['D0151B', media['D0151B'].pose_digest]]
+        np.savez(self.root / motion.INDEX, version=1, keys=keys, values=motion.features(*signing())[None])
+        candidates, _ = motion.load(self.root, {}, media, entries)
+        self.assertEqual(candidates, [])

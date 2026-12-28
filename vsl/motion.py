@@ -9,6 +9,7 @@ import numpy as np
 from . import catalog, compose, lexicon, pose, qipedc, qmedia
 
 INDEX = 'motion.npz'
+INDEX_VERSION = 2  # wrist positions relative to each frame's shoulders
 STEPS = 24
 SHAPE = (STEPS, 2, 23)  # presence, wrist xy, 10 finger joints relative to wrist
 JOINTS = [2, 4, 6, 8, 10, 12, 14, 16, 18, 20]
@@ -45,7 +46,9 @@ def features(frames: np.ndarray, times: np.ndarray) -> np.ndarray:
     scale = np.median(np.linalg.norm(anchor[:, 0] - anchor[:, 1], axis=-1))
     if scale < 1:
         raise ValueError('Không xác định được vị trí hai vai.')
-    xy = (frames[:, 2:, :2] - np.median(anchor.mean(axis=1), axis=0)) / scale
+    # Remove whole-body sway. The validity mask below discards frames missing a shoulder.
+    center = frames[:, :2, :2].mean(axis=1, keepdims=True)
+    xy = (frames[:, 2:, :2] - center) / scale
     hands = xy.reshape(-1, 2, 21, 2)
     wrist = hands[:, :, 0]
     # A lowered hand often disappears below the webcam. Exclude idle detections
@@ -97,7 +100,7 @@ def prepare(root: Path) -> dict:
             skipped.append(dict(id=name, reason=str(exc)))
     with TemporaryDirectory(dir=root) as tmp:
         file = Path(tmp) / INDEX
-        np.savez_compressed(file, version=1, keys=np.asarray(keys, dtype=str).reshape(-1, 2),
+        np.savez_compressed(file, version=INDEX_VERSION, keys=np.asarray(keys, dtype=str).reshape(-1, 2),
                             values=np.asarray(values, dtype=np.float32).reshape(-1, *SHAPE))
         file.replace(root / INDEX)
     return dict(usable=len(keys), eligible=len(references), qipedc_ready=len(media), skipped=skipped)
@@ -120,7 +123,7 @@ def load(root: Path, singles: dict, media: dict, entries: dict) -> tuple[list, n
     try:
         with np.load(root / INDEX, allow_pickle=False) as cache:
             keys, values = cache['keys'], cache['values']
-            if (int(cache['version']) != 1 or keys.shape != (len(values), 2) or
+            if (int(cache['version']) != INDEX_VERSION or keys.shape != (len(values), 2) or
                     values.shape[1:] != SHAPE or values.dtype != np.float32 or not np.isfinite(values).all()):
                 raise ValueError('Sai chỉ mục chuyển động')
             valid = [i for i, pair in enumerate(keys) if tuple(pair) in candidates]
