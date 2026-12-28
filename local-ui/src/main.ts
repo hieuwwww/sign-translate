@@ -7,7 +7,11 @@ import {defineCustomElements} from 'pose-viewer/loader';
 type Player = HTMLPoseViewerElement | HTMLVideoElement;
 
 interface Metadata {
-  kind: 'sentence' | 'label' | 'continuous';
+  kind: 'sentence' | 'label' | 'continuous' | 'dictionary' | 'composed';
+  entry?: string;
+  region?: string | null;
+  rule?: 'negative' | 'literal';
+  parts?: {source: string; label: string; id?: string; signer?: string; region: string | null}[];
   video_id?: string;
   coverage?: {face: number};
   signer: string;
@@ -23,6 +27,7 @@ interface DictionaryEntry {
   tl: string;
   type: number;
   region: 'B' | null;
+  paired?: boolean;
 }
 
 interface Preview {
@@ -33,6 +38,15 @@ interface Preview {
 
 const speeds = [0.25, 0.5, 0.75, 1, 1.25, 1.5];
 const speedKey = 'vsl.playbackRate';
+
+// Sparse MediaPipe contours: the 2,556 edges of the full mesh obscure expressions.
+const facePaths = [
+  [162, 54, 67, 10, 297, 284, 389, 454, 361, 397, 379, 400, 152, 176, 150, 172, 132, 234, 162],
+  [263, 387, 385, 362, 374, 263], [33, 160, 158, 133, 145, 33],
+  [300, 334, 336], [70, 105, 107], [61, 37, 0, 267, 291, 314, 17, 84, 61], [168, 1],
+];
+const faceEdges = facePaths.flatMap(path => path.slice(1).map((to, i) => ({from: path[i], to})));
+const contourPoints = new Set(facePaths.flat());
 
 function initialSpeed(): number {
   try {
@@ -48,16 +62,24 @@ function initialSpeed(): number {
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
 })
 class TranslateComponent implements OnDestroy {
-  readonly examples = ['Mắt tôi bị đau.', 'Tôi không biết.', 'Cái nào là của bạn?', 'Bác sĩ', 'ông bà', 'cấp cứu'];
+  readonly examples = ['Mắt tôi bị đau.', 'Tôi không biết.', 'Tôi không uống.', 'Cái nào là của bạn?', 'Bác sĩ', 'ông bà', 'cấp cứu'];
   readonly text = signal('');
   readonly preview = signal<Preview | null>(null);
   readonly entries = signal<DictionaryEntry[]>([]);
   readonly selected = signal<DictionaryEntry | null>(null);
+  readonly returnTo = signal<'continuous' | 'preview' | null>(null);
+  readonly needsNetwork = computed(() => this.entries().some(e => !e.paired));
+  readonly mixed = computed(() => this.preview()?.metadata?.parts?.some(p => p.source === 'QIPEDC'));
+  readonly sources = computed(() => {
+    const parts = this.preview()?.metadata?.parts ?? [];
+    return [...new Set(parts.map(p => p.id ? `QIPEDC ${p.id} (${p.region ? 'miền Bắc' : 'không ghi vùng'})`
+      : `ViSign ${p.signer} (Thái Nguyên)`))].join(' · ');
+  });
   readonly pairId = signal('');
   readonly mode = signal<'pose' | 'video'>('pose');
   readonly pairFailed = signal(false);
   readonly displayedEntries = computed(() => {
-    const current = this.selected();
+    const current = this.selected() ?? this.entries().find(e => e.id === this.preview()?.metadata?.entry);
     // Keep the definition of the playing clip next to its caption, above alternatives.
     return current ? [current, ...this.entries().filter(entry => entry !== current)] : this.entries();
   });
@@ -101,6 +123,27 @@ class TranslateComponent implements OnDestroy {
     // The viewer draws every listed component in image coordinates. World
     // points are hip-relative; keep the frames and original file intact.
     model.header.components = model.header.components.filter(c => c.name !== 'POSE_WORLD_LANDMARKS');
+    const face = model.header.components.find(c => c.name === 'FACE_LANDMARKS');
+    if (face?.points.length === 468) {
+      // Only change the viewer's in-memory drawing data, never the source pose.
+      face.limbs = faceEdges;
+      // pose-viewer 1.2 decodes a fresh frame on each numeric access. Keep that
+      // lazy behaviour instead of materialising hundreds of thousands of joints.
+      model.body.frames = new Proxy(model.body.frames, {
+        get(frames, key) {
+          if (key === 'length') return frames.length;
+          if (typeof key !== 'string' || !/^\d+$/.test(key)) return undefined;
+          const frame = frames[Number(key)];
+          for (const person of frame.people) {
+            const points = person['FACE_LANDMARKS'];
+            if (!points?.some(point => (point.C ?? 0) > 0)) continue;
+            points.forEach((point, index) => { if (!contourPoints.has(index)) point.C = 0; });
+            person['POSE_LANDMARKS']?.slice(0, 11).forEach(point => point.C = 0);
+          }
+          return frame;
+        },
+      });
+    }
     viewer.style.setProperty('--ratio', String(model.header.width / model.header.height));
   }
 
@@ -333,6 +376,7 @@ class TranslateComponent implements OnDestroy {
     this.pairId.set('');
     this.pairFailed.set(false);
     this.entries.set([]);
+    this.returnTo.set(null);
     const current = this.preview();
     if (current) URL.revokeObjectURL(current.url);
     this.preview.set(null);
@@ -357,8 +401,11 @@ class TranslateComponent implements OnDestroy {
     void this.translate();
   }
 
-  async translate(): Promise<void> {
+  async translate(entry?: DictionaryEntry): Promise<void> {
+    const previous = this.preview()?.metadata?.kind;
+    const back = previous === 'dictionary' ? this.returnTo() : previous === 'continuous' ? 'continuous' : 'preview';
     this.clearPreview();
+    if (entry && previous) this.returnTo.set(back);
     const text = this.text();
     if (!text.trim()) {
       this.invalidText.set(true);
@@ -372,7 +419,7 @@ class TranslateComponent implements OnDestroy {
     this.loading.set(true);
     const timeout = setTimeout(() => request.abort(), 15000);
     try {
-      const response = await this.post('/api/translate', text, request);
+      const response = await this.post('/api/translate', text, request, entry?.id);
       if (request !== this.request) return;
       if (!response.ok) {
         const body = await response.json();
@@ -404,9 +451,9 @@ class TranslateComponent implements OnDestroy {
     }
   }
 
-  private post(path: string, text: string, request: AbortController) {
-    const headers = new Headers({'Content-Type': 'application/json'});
-    if (path === '/api/translate') headers.set('X-VSL-Playback', 'paired');
+  private post(path: string, text: string, request: AbortController, entry?: string) {
+    const headers = new Headers({'Content-Type': 'application/json', 'X-VSL-Playback': 'compose'});
+    if (entry) headers.set('X-VSL-Entry', entry);
     return fetch(path, {
       method: 'POST', headers,
       body: JSON.stringify({text}), signal: request.signal,

@@ -224,6 +224,10 @@ async function testDictionary(page) {
     }
     if (url.href === endpoint) translations.push(request.postDataJSON().text);
     if (url.href === dictionary) queries.push(request.postDataJSON().text);
+    // Simulate a B3 catalog without any locally prepared QIPEDC pairs.
+    if ([endpoint, dictionary].includes(url.href)) {
+      return route.continue({headers: {...request.headers(), 'x-vsl-playback': 'paired'}});
+    }
     return route.continue();
   });
   await page.goto(origin + '/sign/translate/');
@@ -508,7 +512,7 @@ async function testPairedPlayback(page) {
     const pending = page.waitForResponse(endpoint);
     await input.press('Control+Enter');
     const result = await pending;
-    assert.equal(result.request().headers()['x-vsl-playback'], 'paired');
+    assert.equal(result.request().headers()['x-vsl-playback'], 'compose');
     return JSON.parse(result.headers()['x-vsl-metadata']);
   };
   const sameFrame = async (el, t) => assert.ok(Math.abs(await el.evaluate(v => v.currentTime) - t) <= 1/30);
@@ -629,9 +633,72 @@ async function testPairedPlayback(page) {
   console.log('OK: paired preload, sync, 500 ms hold, cancel, retry, keyboard, 320px, reduced motion');
 }
 
+async function testComposition(page) {
+  page.setDefaultTimeout(8000);
+  const errors = [], outbound = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('request', r => { if (/^https?:/.test(r.url()) && !r.url().startsWith(origin)) outbound.push(r.url()); });
+  await page.goto(origin + '/sign/translate/');
+  const input = page.getByRole('textbox');
+  const button = name => page.getByRole('button', {name, exact: true});
+  const pose = page.locator('pose-viewer');
+  const caption = page.locator('.caption');
+  const submit = async text => {
+    await input.fill(text);
+    const pending = page.waitForResponse(endpoint);
+    await button('Dịch').click();
+    return pending;
+  };
+  const composed = await submit('tôi không uống');
+  assert.equal(composed.status(), 200, 'Câu mới không ghép được');
+  await caption.getByText('TÔI → UỐNG → KHÔNG').waitFor();
+  assert.match(await caption.innerText(), /Bản ghép thử · Chưa duyệt nghĩa/);
+  assert.equal(await pose.count(), 1);
+  await page.waitForFunction(() => document.querySelector('pose-viewer')?.currentTime > 0.1);
+  assert.equal(await page.locator('video').count(), 0);
+  await submit('tôi không uống?');
+  await caption.getByText(/Theo thứ tự tiếng Việt/).waitFor();
+  await submit('tôi uống XYZ');
+  await page.getByRole('alert').getByText(/XYZ/).waitFor();
+  assert.equal(await pose.count(), 0);
+  const meta = JSON.parse((await submit('ông bà')).headers()['x-vsl-metadata']);
+  await caption.getByText(/D0151B/).waitFor();
+  // Dense triangulation used to paint the entire face solid maroon.
+  const faceFill = await pose.locator('canvas').evaluate(c => {
+    const pixels = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let count = 0;
+    for (let i = 0; i < pixels.length; i += 4) if (pixels[i] === 128 && pixels[i+1] === 0) count++;
+    return count / (c.width * c.height);
+  });
+  assert.ok(faceFill > 0 && faceFill < .007, `Vùng mặt bị tô đặc: ${faceFill}`);
+  assert.equal(await button('Pose').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('video').getAttribute('src'), `/api/videos/${meta.video_id}.mp4`);
+  await button('Video').click();
+  await page.waitForFunction(() => document.querySelector('video')?.currentTime > 0.05);
+  await submit('đặc biệt');
+  await caption.getByText(/W01122B/).waitFor();
+  const original = await page.locator('video').getAttribute('src');
+  await button('Xem bản W01122').click();
+  await caption.getByText(/W01122 · Không ghi vùng/).waitFor();
+  assert.notEqual(await page.locator('video').getAttribute('src'), original);
+  await submit('xin lỗi');
+  await button('Xem bản W03990').click();
+  await caption.getByText(/W03990/).waitFor();
+  await button('Quay lại bản xem thử').click();
+  await caption.getByText(/ViSign · S010/).waitFor();
+  await page.setViewportSize({width: 320, height: 700});
+  await submit('ông bà uống nước');
+  await caption.getByText(/D0151B/).waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(outbound, []);
+  assert.deepEqual(errors, []);
+  console.log('OK: new sentences, missing terms, local QIPEDC pairs, region and variant selection');
+}
+
 (async () => {
   const browser = await chromium.launch();
   try {
+    await testComposition(await browser.newPage());
     await testLateMetadata(await browser.newPage({reducedMotion: 'reduce'}));
     await testPairedPlayback(await browser.newPage({viewport: {width: 1360, height: 840}}));
     await testDictionary(await browser.newPage({viewport: {width: 1360, height: 840}}));

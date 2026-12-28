@@ -100,7 +100,7 @@ button.primary:hover:not(:disabled) { background: var(--ion-color-primary-tint);
 .examples { border-top: 1px solid var(--line); padding-top: 20px; display: flex; flex-wrap: wrap; gap: 6px 8px; }
 h3 { width: 100%; font-size: .94rem; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
 .examples button { font-weight: 500; font-size: .94rem; min-height: 40px; border: 1px solid var(--line); padding-inline: 14px; }
-#error:not(:empty) { color: var(--danger); margin-top: 20px; line-height: 1.5; }
+#error:not(:empty) { color: var(--danger); margin-top: 20px; line-height: 1.5; overflow-wrap: anywhere; }
 section {
   position: relative;
   display: grid;
@@ -172,7 +172,7 @@ video { display: block; width: 100%; height: auto; max-height: 64svh; background
 }
 .player select:hover { background: var(--soft); }
 .player span { display: block; margin-top: 3px; color: var(--muted); font-size: .875rem; }
-.caption span { text-wrap: pretty; }
+.caption span { text-wrap: pretty; line-height: 1.45; }
 .player button { border: 1px solid var(--line); flex-shrink: 0; }
 .player:has(.modes) .caption { flex-basis: 100%; }
 .modes { display: flex; gap: 3px; margin-right: auto; border-radius: 24px; background: var(--soft); }

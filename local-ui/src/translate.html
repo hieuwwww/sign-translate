@@ -12,12 +12,13 @@
 @let clip = selected();
 @let showVideo = !clip && mode() === 'video';
 @let dictionaryOnly = entries().length && (!item || clip);
+@let pairedEntry = item?.metadata?.entry;
 <main [class.dragging]="dragging()" (drop)="drop($event)"
   (dragover)="$event.preventDefault(); dragging.set(true)" (dragleave)="dragging.set(false)">
   <div class="direction">
     <label for="vietnamese">Tiếng Việt</label>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
-    <h2 id="target">{{ dictionaryOnly ? 'Từ điển QIPEDC' : item && !item.metadata ? 'Tệp trên máy' : 'Ký hiệu miền Bắc (Thái Nguyên)' }}</h2>
+    <h2 id="target">{{ dictionaryOnly || pairedEntry ? 'Từ điển QIPEDC' : mixed() ? 'Chuỗi ký hiệu' : item && !item.metadata ? 'Tệp trên máy' : 'Ký hiệu miền Bắc (Thái Nguyên)' }}</h2>
   </div>
 
   <form action="/api/translate" method="post" novalidate (submit)="$event.preventDefault(); translate()">
@@ -31,7 +32,7 @@
       <button class="primary" type="submit" [disabled]="loading()">Dịch</button>
     </div>
     <div class="examples">
-      <h3>Thử với câu hoặc từ có sẵn</h3>
+      <h3>Thử một từ hoặc câu</h3>
       @for (example of examples; track example) {
         <button type="button" (click)="edit(example); input.focus()">{{ example }}</button>
       }
@@ -83,6 +84,11 @@
           } @else if (item?.metadata; as meta) {
             @if (meta.kind === 'continuous') {
               <span>Đã duyệt · {{ meta.signer }} · {{ meta.attribution }}</span>
+            } @else if (meta.kind === 'dictionary') {
+              <span>QIPEDC · {{ meta.entry }} · {{ meta.region ? 'Miền Bắc (mã B)' : 'Không ghi vùng' }}</span>
+            } @else if (meta.kind === 'composed') {
+              <span>{{ meta.rule === 'negative' ? 'Bản ghép thử · Chưa duyệt nghĩa' : 'Xem từng từ · Theo thứ tự tiếng Việt' }}</span>
+              <span>{{ sources() }}{{ !meta.signer ? ' · Có thể khác người ký' : '' }}</span>
             } @else {
               <span>ViSign · {{ meta.signer }} · Bản xem thử{{ meta.coverage?.face === 0 ? ' · Thiếu nét mặt' : '' }}</span>
             }
@@ -115,10 +121,10 @@
     @let matches = displayedEntries();
     @if (matches.length) {
       <div class="dictionary" aria-live="polite">
-        @if (!dictionaryOnly) { <h3>Bản quay khác từ QIPEDC</h3> }
+        @if (!dictionaryOnly && !pairedEntry) { <h3>Bản quay khác từ QIPEDC</h3> }
         @for (entry of matches; track entry.id) {
           <div class="entry">
-            @if (entry !== clip || videoFailed()) {
+            @if ((entry !== clip || videoFailed()) && (entry.id !== pairedEntry || clip)) {
               <div [id]="entry.id">
                 @if ($first || entry.word !== matches[0].word) { <strong class="word">{{ entry.word }}</strong> }
                 <p class="region">{{ entry.region ? 'Miền Bắc (mã B)' : 'Không ghi vùng' }} · {{ entry.id }}</p>
@@ -127,7 +133,9 @@
             @if (entry.description || entry.tl) {
               <p>@if (entry.tl) { <em>{{ entry.tl }}{{ entry.description ? ': ' : '' }}</em> }{{ entry.description }}</p>
             }
-            @if (entry !== clip) {
+            @if (entry.paired && entry.id !== pairedEntry) {
+              <button type="button" class="watch" (click)="translate(entry)" [attr.aria-describedby]="entry.id">Xem bản {{ entry.id }}</button>
+            } @else if (entry !== clip && !entry.paired) {
               <button type="button" class="watch" (click)="watch(entry)" [attr.aria-describedby]="entry.id">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16l13-8Z"/></svg>
                 Xem video QIPEDC
@@ -139,7 +147,10 @@
             }
           </div>
         }
-        @if (!clip) { <p class="hint">Cần mạng để xem video từ QIPEDC.</p> }
+        @if (!clip && needsNetwork()) { <p class="hint">Cần mạng để xem video từ QIPEDC.</p> }
+        @if (!clip && returnTo()) {
+          <button type="button" class="back" (click)="translate()">{{ returnTo() === 'continuous' ? 'Quay lại Pose' : 'Quay lại bản xem thử' }}</button>
+        }
         @if (clip && item) {
           <button type="button" class="back" (click)="showPose()">{{ item.metadata?.kind === 'continuous' ? 'Quay lại Pose' : 'Quay lại bản xem thử' }}</button>
         }
@@ -158,7 +169,7 @@
 </main>
 
 <footer>
-  <p>Chỉ tra được các câu và từ có sẵn. Bản ghép chưa được duyệt nghĩa và có thể thiếu nét mặt.</p>
+  <p>Ưu tiên mẫu nguyên câu. Bản ghép từ các ký hiệu rời chưa được duyệt nghĩa và có thể thiếu nét mặt.</p>
   <details>
     <summary>Nguồn dữ liệu và giấy phép</summary>
     @if (!clip && item?.metadata; as meta) { <p>{{ meta.attribution }}</p> }
