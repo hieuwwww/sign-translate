@@ -63,11 +63,15 @@ Nếu `prepare-poses` trả mã 2, đọc `issues` theo người ký và nhãn. 
 out="$(mktemp --suffix=.pose)"
 curl --fail -sS -D - -H 'Content-Type: application/json' \
   --data '{"text":"Mắt tôi bị đau."}' http://127.0.0.1:8080/api/translate -o "$out"
+curl --fail -sS -D - -H 'Content-Type: application/json' -H 'X-VSL-Playback: paired' \
+  --data '{"text":"xin lỗi"}' http://127.0.0.1:8080/api/translate -o /dev/null
 curl --fail -sS -H 'Content-Type: application/json' \
   --data '{"text":"ÔNG_BÀ"}' http://127.0.0.1:8080/api/dictionary
 ```
 
-`POST /api/dictionary` trả `200` với `source: "QIPEDC"` và `entries` (ở đây có `D0151B`, `region: "B"`). `region: null` là không ghi vùng. Danh sách rỗng nghĩa là không khớp nguyên mục; `422` là sai đầu vào, `503` là chưa có danh mục hợp lệ. Giao diện chỉ tra thêm khi `/api/translate` trả `404 not_found` hoặc phát được pose một nhãn (`kind: "label"`). Lỗi QIPEDC không chặn pose. Câu đã khớp, câu bị chặn hay lỗi dịch vụ không chuyển sang nguồn khác.
+Với `X-VSL-Playback: paired`, một bản quay khớp có thêm `video_id` và `coverage`. App hiển thị **Pose** mặc định, tải nền `GET /api/videos/{video_id}.mp4` (hỗ trợ `Range`) và chuyển **Video** đúng vị trí. Sau mỗi vòng, khung cuối dừng khoảng 500 ms thực. Mẫu đóng góp đủ điều kiện trả `kind: "continuous"`, `status: "approved"`. Nhiều mẫu được duyệt cùng khớp trả 409. Danh mục đóng góp hỏng trả 503; kiểm và chạy lại `prepare-pairs` trước khi khởi động lại API. Không gửi tiêu đề này thì API giữ kết quả B2.
+
+`POST /api/dictionary` trả `200` với `source: "QIPEDC"` và `entries` (ở đây có `D0151B`, `region: "B"`). `region: null` là không ghi vùng. Danh sách rỗng nghĩa là không khớp nguyên mục; `422` là sai đầu vào, `503` là chưa có danh mục hợp lệ. Giao diện tra thêm nguyên văn khi `/api/translate` trả `404 not_found` hoặc phát được pose. Lỗi QIPEDC không chặn pose. Câu bị chặn, lỗi dịch vụ hay lỗi giải mã không chuyển sang nguồn khác.
 
 ### Nhập video đóng góp và duyệt từng cặp
 
@@ -124,7 +128,7 @@ npm install --prefix "$tools" playwright-core@1.65.1
 NODE_PATH="$tools/node_modules" node tests/local-ui.cjs
 ```
 
-`tests.check_coverage` đối chiếu HTTP với `Vie10k.txt` và bảng ghép, kiểm từng pose trả về, báo từng mục lỗi. Kết quả đo: 94/94 pose, 84/84 nhãn, 158/158 câu, 81/81 nhãn ngoài tập câu, 3/3 trường hợp trùng ưu tiên câu, 4202 trả `409 blocked`. `tests/local-ui.cjs` cần danh mục QIPEDC, thử cả hai nguồn, tốc độ, bàn phím, thay câu, lỗi, mở tệp và màn hình nhỏ. Bài kiểm chặn mạng ngoài, xác nhận URL sau khi bấm xem và dùng MP4 màu do FFmpeg tạo tại chỗ thay video thật.
+Các phép đối chiếu dưới đây dùng kho ViSign và QIPEDC gốc, trước khi thêm bản đóng góp trùng chữ. `tests.check_coverage` kiểm cả hai chế độ HTTP: 94/94 pose, 84/84 nhãn, 158/158 câu, 81/81 nhãn ngoài tập câu, 3/3 trường hợp trùng ưu tiên câu, 4202 trả `409 blocked`. Chế độ cặp kiểm thêm 94 đầu vào có pose toàn đoạn và video (`206`), 145 câu chỉ ghép pose. `tests/local-ui.cjs` thử tốc độ, khoảng nghỉ, tải nền, đồng bộ, bàn phím, thay câu, lỗi, mở tệp và màn hình nhỏ. Bài kiểm phát MP4 ViSign trên máy, chặn mạng ngoài, xác nhận URL QIPEDC sau khi bấm xem và dùng MP4 màu do FFmpeg tạo tại chỗ thay video từ điển.
 
 ## 5. Phiên bản và cách nâng
 

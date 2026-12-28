@@ -1,15 +1,17 @@
 # Tiếng Việt → Ký hiệu miền Bắc (Thái Nguyên)
 
-Nhập **ông bà** hoặc **cấp cứu**, nhấn **Dịch**, đọc nghĩa rồi chọn **Xem video QIPEDC** để quan sát tay và nét mặt của người ký. Với **Mắt tôi bị đau.**, app phát khung xương `MẮT → TÔI → ĐAU` trên máy. Các bản ghép từ ký hiệu rời ViSign là **bản xem thử** (`preview`), dùng Thái Nguyên làm mốc thử nghiệm miền Bắc. Cần người sử dụng ký hiệu tại địa phương kiểm tra nghĩa, nét mặt và chuyển tiếp.
+Nhập **xin lỗi** rồi nhấn **Dịch**. App mở **Pose** trước và tải nền **Video** của chính lần ký đó. Bấm **Tạm dừng** khi tay đang chuyển động rồi đổi qua lại để so sánh cùng thời điểm. Đổi cách xem giữ tốc độ và trạng thái phát. Mỗi vòng giữ khung cuối khoảng **0,5 giây** ở mọi tốc độ, cả khi xem tệp riêng hoặc video từ điển. Bấm **Tạm dừng** trong khoảng nghỉ để xem lâu hơn, **Phát** để bắt đầu vòng mới.
+
+Với **Mắt tôi bị đau.**, app ghép `MẮT → TÔI → ĐAU` trên máy. Khi chưa có bản quay cả câu, chỉ có pose xem thử. Với **ông bà** hoặc **cấp cứu**, đọc nghĩa rồi chọn **Xem video QIPEDC**. Những video này là nguồn độc lập, chỉ tải khi bấm xem.
 
 ## Mở app
 
-[Dựng lần đầu bằng Docker Compose](DOCKER.md#1-lấy-mã-và-dựng-lần-đầu) để tải dữ liệu và tạo từ điển. Nếu đã có từ điển pose B2, nâng lên B3 tại gốc repo:
+[Dựng lần đầu bằng Docker Compose](DOCKER.md#1-lấy-mã-và-dựng-lần-đầu) để tải dữ liệu và tạo từ điển. Nếu đã có từ điển pose B2, nâng lên B4 tại gốc repo:
 
 ```bash
 export VSL_UID="$(id -u)" VSL_GID="$(id -g)"
 docker compose build frontend vsl
-docker compose run --rm vsl prepare-qipedc
+docker compose run --rm vsl prepare-qipedc  # bỏ qua nếu đã có danh mục B3
 docker compose up -d --wait api frontend
 ```
 
@@ -27,14 +29,16 @@ Chọn **Tốc độ** cạnh **Phát / Tạm dừng**. Mặc định **0,75×**
 | ông bà hoặc `ÔNG_BÀ` | QIPEDC `D0151B` · Miền Bắc (mã B) |
 | cấp cứu | QIPEDC `W00432` · Không ghi vùng |
 | đặc biệt | `W01122B` trước, có thể chọn `W01122` |
-| xin lỗi | Bản xem thử `S010` và lựa chọn xem video `W03990` |
+| xin lỗi | Pose và Video ViSign `S010` · 66 khung, 30 fps. Bản quay khác: QIPEDC `W03990` |
 | Xin chào. | Chưa có mẫu trong từ điển này |
 
 **QIPEDC:** danh mục ghim ngày 25/12/2026 chọn 534 mã B và 2.759 mã không ghi vùng, tổng cộng **3.293 mã, 3.275 nhãn**. Có 18 nhãn có hai mã để chọn và 20 nhãn trùng chữ với ViSign. Đây là số mục tra được, không phải số video đã kiểm hay pose đã tạo. “Không ghi vùng” giữ nguyên thông tin từ nguồn, chưa xác nhận dùng chung cả nước. Tra chữ và nghĩa trên máy; chỉ khi bấm xem, trình duyệt mới lấy MP4 theo mã từ QIPEDC. Nếu cùng có pose, dùng **Quay lại bản xem thử** để đổi nguồn.
 
 **ViSign:** 94/94 clip đủ điều kiện ghép, 84/84 nhãn có mẫu. API phát được 158/158 câu và 81/81 nhãn ngoài tập câu. Ba khóa `lạnh`, `làm ơn`, `có` trùng cả hai tập và trả về câu, tổng cộng **239 đầu vào khác nhau**. Dòng 4202 bị cách ly. Đây là số mẫu chạy được, không phải điểm chính xác ngôn ngữ.
 
-App giữ dấu tiếng Việt, câu hỏi, cảm thán và phủ định. Chỉ khi không tìm thấy nguyên câu, app mới so **toàn bộ** đầu vào với nhãn. Với 10 nhãn có hai người ký, tra riêng ưu tiên `S010`; câu dùng đúng người ký của corpus. Nếu thiếu mẫu đã chọn, app báo lỗi. Câu ngoài từ điển không được ghép từ các từ đã biết. App chỉ dịch từ văn bản sang ký hiệu và không nạp bản tin.
+Trong đó **94 đầu vào một clip** dùng 84 bản quay, giữ đủ thời lượng cả video và pose. **145 câu nhiều clip** chỉ có bản ghép pose. Cả 94 MP4 ViSign có pose tương ứng, nhưng không có điểm mặt trong 4.583 khung: đây là mẫu xem thử, cần người ký tại địa phương kiểm tra nghĩa, nét mặt và chuyển tiếp. Tải nền vẫn dùng băng thông, video lỗi có thể thử lại hoặc quay về Pose.
+
+App giữ dấu tiếng Việt, câu hỏi, cảm thán và phủ định. Ưu tiên một bản quay được duyệt khớp cả đầu vào. Tiếp theo tra câu, rồi so **toàn bộ** đầu vào với nhãn. Với 10 nhãn có hai người ký, tra riêng ưu tiên `S010`; câu dùng đúng người ký của corpus. Nếu thiếu pose đã chọn, app báo lỗi. Câu ngoài từ điển không được ghép từ các từ đã biết.
 
 ## Tra câu và xuất MP4 bằng CLI
 
@@ -84,6 +88,10 @@ Tệp này dùng được với nút **Mở tệp .pose** trong app. Mẫu `MẮ
 `priorities` xếp [50 nhãn cần xin thêm](docs/research/vsl-news-gaps.csv) theo số câu nguồn riêng chỉ thiếu nhãn đó (`sentences`). `htv_rows` đếm những dòng lời có chứa chữ, không đo số lần phiên dịch viên thực hiện ký hiệu. Xem [phương pháp và nguồn](docs/research/vie-vsl.md) và [đầu mối xin dữ liệu](docs/research/vsl-contacts.md).
 
 ## Nhận câu ký liên tục từ nguồn đã cấp quyền
+
+Để **tự tạo pose ngay khi nhập** từng video có một người ký và đưa các cặp đã duyệt lên trang dịch, dùng `docker compose run --rm vsl prepare-pairs --source .vsl/local/samples.csv`. Xem [bảng tổng hợp, kiểm điểm mặt và khóa duyệt từng phiên bản](DOCKER.md#nhập-video-đóng-góp-và-duyệt-từng-cặp). Mỗi lần nhập thay cả danh mục đóng góp. Nạp lại bằng `docker compose restart api`.
+
+### Tra và duyệt riêng bằng `--news`
 
 Lưu CSV UTF-8, ví dụ `.vsl/local/samples.csv`. Đây là ví dụ về định dạng, ở trạng thái chờ; không kèm bản tin thật.
 

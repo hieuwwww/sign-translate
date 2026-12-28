@@ -119,12 +119,14 @@ progress { position: absolute; width: 140px; z-index: 1; }
 .empty button { color: #934105; text-decoration: underline; text-underline-offset: 4px; }
 .empty button:hover:not(:disabled) { background: #eee7e1; }
 .empty button:focus-visible { outline-color: #934105; }
-pose-viewer { display: block; width: min(100%, 58vh, 552px); aspect-ratio: 1; overflow: hidden; }
+pose-viewer { display: block; width: min(100%, 58vh, 552px); aspect-ratio: var(--ratio, 1); overflow: hidden; }
+pose-viewer.paired { width: min(100%, calc(64svh * var(--ratio, 1))); }
 // display:none makes pose-viewer cache a zero canvas size until its next resize notification.
 pose-viewer[inert] { position: absolute; visibility: hidden; content-visibility: hidden; }
 section[aria-busy=true] pose-viewer { visibility: hidden; }
 .dictionary-only { background: var(--panel); }
 .screen { display: grid; place-items: center; width: 100%; position: relative; }
+.screen[hidden] { display: none; }
 video { display: block; width: 100%; height: auto; max-height: 64svh; background: #191412; }
 .dictionary {
   width: 100%;
@@ -170,7 +172,14 @@ video { display: block; width: 100%; height: auto; max-height: 64svh; background
 }
 .player select:hover { background: var(--soft); }
 .player span { display: block; margin-top: 3px; color: var(--muted); font-size: .875rem; }
+.caption span { text-wrap: pretty; }
 .player button { border: 1px solid var(--line); flex-shrink: 0; }
+.player:has(.modes) .caption { flex-basis: 100%; }
+.modes { display: flex; gap: 3px; margin-right: auto; border-radius: 24px; background: var(--soft); }
+.modes button { border-color: transparent; min-width: 5rem; }
+.modes [aria-pressed=true], .modes [aria-pressed=true]:hover { color: var(--panel); background: var(--accent); }
+.modes button[aria-pressed=false]:hover { color: var(--accent); text-decoration: underline; }
+.controls button { min-width: 8.5rem; }
 footer { font-size: .875rem; margin: 18px 6px; color: var(--muted); line-height: 1.55; }
 summary { width: fit-content; padding-block: 10px; }
 details p { max-width: 75ch; margin-bottom: 8px; overflow-wrap: anywhere; }
@@ -196,6 +205,9 @@ a { color: var(--accent); text-underline-offset: 3px; }
   .player { padding: 12px; font-size: .9rem; gap: 8px 6px; }
   .caption, .controls { flex-basis: 100%; }
   .player button { margin-left: auto; padding-inline: 10px; gap: 4px; }
+  .modes { width: 100%; }
+  .modes button { flex: 1; }
+  .controls button { min-width: 7.1rem; }
   .dictionary { padding: 16px; }
   .word { font-size: 1.25rem; }
 }

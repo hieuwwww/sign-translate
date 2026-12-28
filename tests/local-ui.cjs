@@ -233,7 +233,7 @@ async function testDictionary(page) {
   const pause = button('Tạm dừng');
   const play = button('Phát');
   const speed = page.getByRole('combobox', {name: 'Tốc độ'});
-  const video = page.locator('video');
+  const video = page.locator('video[src^="https://qipedc.moet.gov.vn/"]');
   const pose = page.locator('pose-viewer');
   const picker = page.locator('input[type=file]');
   const alert = page.getByRole('alert');
@@ -244,7 +244,7 @@ async function testDictionary(page) {
   async function checkClip(id) {
     await video.waitFor();
     await pause.waitFor();
-    await page.waitForFunction(() => document.querySelector('video')?.currentTime > 0.05);
+    await page.waitForFunction(() => document.querySelector('video[src^="https:"]')?.currentTime > 0.05);
     assert.equal(await video.evaluate(v => v.currentSrc), media(id));
     assert.equal(outbound.at(-1), media(id));
     assert.equal(await pose.isVisible(), false);
@@ -282,11 +282,12 @@ async function testDictionary(page) {
   await page.getByText(/Miền Bắc \(mã B\)/).waitFor();
   await page.getByText(/Là người sinh ra bố mẹ/).waitFor();
   assert.deepEqual(translations, [sentence, 'ông bà']);
-  assert.deepEqual(queries, ['ông bà']);
+  assert.deepEqual(queries, [sentence, 'ông bà']);
   assert.deepEqual(outbound, []);
   assert.equal(await video.count(), 0);
   await watch.press('Enter');
   await checkClip('D0151B');
+  await testLoopDelay(video);
   assert.equal(await video.evaluate(v => v.playbackRate), 0.5);
   await pause.click();
   await play.waitFor();
@@ -316,7 +317,7 @@ async function testDictionary(page) {
   await checkClip('W03990');
   assert.equal(await pose.evaluate(v => v.paused), true);
   assert.deepEqual(translations, [sentence, 'ông bà', 'xin lỗi']);
-  assert.deepEqual(queries, ['ông bà', 'xin lỗi']);
+  assert.deepEqual(queries, [sentence, 'ông bà', 'xin lỗi']);
   assert.deepEqual([...new Set(outbound)], [media('D0151B'), media('W03990')]);
 
   await page.setViewportSize({width: 320, height: 700});
@@ -421,9 +422,174 @@ async function testDictionary(page) {
   console.log('OK: QIPEDC exact matches, opt-in playback, variants, pose switch, retry, stale responses, 320px');
 }
 
+// Seek close to the end, but let the player actually finish and restart on its own.
+async function testLoopDelay(player, changeRate = false) {
+  const result = await player.evaluate(async (el, change) => {
+    const isVideo = el instanceof HTMLVideoElement;
+    const once = name => new Promise(resolve => el.addEventListener(name, resolve, {once: true}));
+    const end = once(isVideo ? 'ended' : 'ended$');
+    el.currentTime = el.duration - 0.08;
+    await end;
+    const start = performance.now(), time = el.currentTime, speed = el.playbackRate;
+    const restart = once(isVideo ? 'play' : 'play$');
+    if (change) {
+      const select = document.querySelector('#speed');
+      select.value = '1.5';
+      select.dispatchEvent(new Event('change'));
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+    const held = el.paused && el.currentTime === time && Math.abs(time - el.duration) < 0.001;
+    await restart;
+    return {ms: performance.now() - start, held, speed, from: el.currentTime};
+  }, changeRate, {timeout: 4000});
+  assert.ok(result.held && result.from < 0.08 && result.ms >= 470 && result.ms < 850, JSON.stringify(result));
+  console.log(`  ${await player.evaluate(v => v.tagName)} ${result.speed}×: ${Math.round(result.ms)} ms`);
+}
+
+async function testPairedPlayback(page) {
+  const errors = [], local = [], outbound = [];
+  page.setDefaultTimeout(6000);
+  page.on('pageerror', e => errors.push(e.message));
+  const paired = `${origin}/api/videos/*.mp4`;
+  const release = Promise.withResolvers();
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.protocol.startsWith('http') && url.origin !== origin) {
+      outbound.push(url.href);
+      return route.abort();
+    }
+    if (url.pathname.startsWith('/api/videos/')) local.push(url.href);
+    return route.continue();
+  });
+  await page.route(paired, async route => {
+    await release.promise;
+    await route.fallback();
+  }, {times: 1});
+  await page.goto(origin + '/sign/translate/');
+  const pose = page.locator('pose-viewer'), video = page.locator('video');
+  const input = page.getByRole('textbox');
+  const button = name => page.getByRole('button', {name, exact: true});
+  const showPose = button('Pose'), showVideo = button('Video');
+  const pause = button('Tạm dừng'), play = button('Phát');
+  const speed = page.getByRole('combobox', {name: 'Tốc độ'});
+  const picker = page.locator('input[type=file]');
+  const submit = async text => {
+    await input.fill(text);
+    const pending = page.waitForResponse(endpoint);
+    await input.press('Control+Enter');
+    const result = await pending;
+    assert.equal(result.request().headers()['x-vsl-playback'], 'paired');
+    return JSON.parse(result.headers()['x-vsl-metadata']);
+  };
+  const sameFrame = async (el, t) => assert.ok(Math.abs(await el.evaluate(v => v.currentTime) - t) <= 1/30);
+  const playing = el => el.evaluate(v => !v.paused);
+  const nearEnd = el => el.evaluate(v => new Promise(resolve => {
+    v.addEventListener(v instanceof HTMLVideoElement ? 'ended' : 'ended$', () => resolve(v.currentTime), {once: true});
+    v.currentTime = v.duration - 0.08;
+  }));
+  const meta = await submit('xin lỗi');
+  await pause.waitFor();
+  await page.getByText(/Bản xem thử · Thiếu nét mặt/).waitFor();
+  assert.equal(await showPose.getAttribute('aria-pressed'), 'true');
+  assert.equal(await showVideo.getAttribute('aria-pressed'), 'false');
+  assert.equal(await video.getAttribute('preload'), 'auto');
+  assert.equal(await video.evaluate(v => v.src), `${origin}/api/videos/${meta.video_id}.mp4`);
+  assert.equal(await playing(video), false);
+  await page.waitForFunction(() => document.querySelector('pose-viewer').currentTime > 0.15);
+  assert.equal(await playing(pose), true);
+  const ratio = await pose.locator('canvas').evaluate(c => c.width / c.height);
+  assert.ok(Math.abs(ratio - 16/9) < 0.02, `canvas ${ratio}`);
+  // S010 stays in the middle of this shot. Drawing the hip-relative 3D layer
+  // as image coordinates creates a second red skeleton in the top-left corner.
+  const stray = await pose.locator('canvas').evaluate(c => {
+    const pixels = c.getContext('2d').getImageData(0, 0, c.width / 4, c.height).data;
+    return pixels.some((v, i) => i % 4 === 1 && v < 120);
+  });
+  assert.equal(stray, false, 'Khung xương ngoài vùng người ký');
+  const original = await video.elementHandle();
+  await showVideo.press('Enter');
+  assert.equal(await playing(pose), false);
+  const pendingTime = await pose.evaluate(v => v.currentTime);
+  await showPose.press('Space');
+  await page.waitForFunction(t => document.querySelector('pose-viewer').currentTime > t, pendingTime);
+  await pause.click();
+  const t = await pose.evaluate(v => v.currentTime);
+  await showVideo.click();
+  release.resolve();
+  await page.waitForFunction(() => document.querySelector('video')?.readyState >= 2);
+  await sameFrame(video, t);
+  assert.equal(await playing(video), false);
+  await speed.selectOption('0.25');
+  await showPose.click();
+  await sameFrame(pose, t);
+  assert.equal(await playing(pose), false);
+  assert.equal(await pose.evaluate(v => v.playbackRate), 0.25);
+  await play.click();
+  await showVideo.click();
+  await page.waitForFunction(() => !document.querySelector('video').paused);
+  assert.equal(await playing(pose), false);
+  assert.equal(await video.evaluate(v => v.playbackRate), 0.25);
+  await pause.click();
+  const vTime = await video.evaluate(v => v.currentTime);
+  await showPose.click();
+  await sameFrame(pose, vTime);
+  assert.ok(await original.evaluate(v => v === document.querySelector('video')));
+  assert.deepEqual(local, [`${origin}/api/videos/${meta.video_id}.mp4`]);
+  await play.click();
+  await testLoopDelay(pose, true);
+  await showVideo.click();
+  await testLoopDelay(video);
+  const last = await nearEnd(video);
+  await pause.click();
+  await video.evaluate(v => new Promise(resolve => setTimeout(resolve, 600)));
+  assert.equal(await playing(video), false);
+  await sameFrame(video, last);
+  await play.click();
+  await page.waitForFunction(() => document.querySelector('video').currentTime < 0.5);
+  await nearEnd(video);
+  await showPose.click();
+  assert.ok(await pose.evaluate(v => !v.paused && v.currentTime < 0.5));
+  await nearEnd(pose);
+  const old = await pose.elementHandle();
+  await picker.setInputFiles(file);
+  await pause.waitFor();
+  assert.equal(await showVideo.count(), 0);
+  await testLoopDelay(pose);
+  assert.equal(await playing(old), false);
+  await nearEnd(pose);
+  const privateFile = await pose.elementHandle();
+  await input.fill('sửa');
+  await pose.waitFor({state: 'detached'});
+  await page.setViewportSize({width: 320, height: 700});
+  await page.emulateMedia({reducedMotion: 'reduce', colorScheme: 'dark'});
+  await page.route(paired, route => route.abort(), {times: 1});
+  await submit('xin lỗi');
+  await play.waitFor();
+  assert.equal(await playing(pose), false);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await showVideo.click();
+  await button('Thử lại').click();
+  await page.waitForFunction(() => document.querySelector('video')?.readyState >= 2);
+  assert.equal(await playing(video), false);
+  await showPose.click();
+  await play.click();
+  await page.waitForFunction(() => document.querySelector('pose-viewer').currentTime > 0.2);
+  assert.equal(await playing(privateFile), false);
+  await submit(sentence);
+  await play.waitFor();
+  assert.equal(await showPose.count(), 0);
+  assert.equal(await video.count(), 0);
+  await original.evaluate(v => v.dispatchEvent(new Event('error')));
+  assert.equal(await button('Thử lại').count(), 0);
+  assert.deepEqual(outbound, []);
+  assert.deepEqual(errors, []);
+  console.log('OK: paired preload, sync, 500 ms hold, cancel, retry, keyboard, 320px, reduced motion');
+}
+
 (async () => {
   const browser = await chromium.launch();
   try {
+    await testPairedPlayback(await browser.newPage({viewport: {width: 1360, height: 840}}));
     await testDictionary(await browser.newPage({viewport: {width: 1360, height: 840}}));
     await testLocalTranslation(await browser.newPage({viewport: {width: 1360, height: 840}}));
   } finally {

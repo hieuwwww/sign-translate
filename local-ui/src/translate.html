@@ -10,6 +10,7 @@
 
 @let item = preview();
 @let clip = selected();
+@let showVideo = !clip && mode() === 'video';
 @let dictionaryOnly = entries().length && (!item || clip);
 <main [class.dragging]="dragging()" (drop)="drop($event)"
   (dragover)="$event.preventDefault(); dragging.set(true)" (dragleave)="dragging.set(false)">
@@ -43,15 +44,33 @@
       <progress aria-label="Đang tải ký hiệu"></progress>
     }
     @for (pose of item ? [item] : []; track pose.url) {
-      <pose-viewer #viewer role="img" [attr.inert]="clip ? '' : null" [attr.aria-label]="pose.name" autoplay="false" loop="true"
-        (firstRender$)="start(pose)" background="#f6f5f4" width="100%" aspect-ratio="1" [attr.src]="pose.url"></pose-viewer>
+      <pose-viewer #viewer role="img" [attr.inert]="clip || showVideo ? '' : null" [attr.aria-label]="pose.name"
+        [class.paired]="pairId()" autoplay="false" (loadedmetadata$)="prepareCanvas(viewer)"
+        (ended$)="ended(viewer)" (firstRender$)="start(pose)"
+        background="#f6f5f4" width="100%" [attr.src]="pose.url"></pose-viewer>
+    }
+    @for (id of pairId() ? [pairId()] : []; track id) {
+      <div class="screen" [hidden]="!showVideo || pairFailed()">
+        <video #pairedVideo playsinline muted preload="auto" [attr.aria-label]="item?.name"
+          [src]="'/api/videos/' + id + '.mp4'" [defaultPlaybackRate]="speed()"
+          (loadedmetadata)="seekVideo(pairedVideo)" (canplay)="syncVideo(pairedVideo)"
+          (waiting)="waitForVideo(pairedVideo)" (playing)="syncVideo(pairedVideo)"
+          (ended)="ended(pairedVideo)" (error)="videoError(pairedVideo)"></video>
+        @if (showVideo && buffering()) { <progress aria-label="Đang tải bản quay"></progress> }
+      </div>
+      @if (showVideo && pairFailed()) {
+        <div class="empty">
+          <p role="alert">Không tải được bản quay. Bạn vẫn có thể xem Pose.</p>
+          <button type="button" (click)="retryPair()">Thử lại</button>
+        </div>
+      }
     }
     @for (entry of clip && !videoFailed() ? [clip] : []; track entry.id) {
       <div class="screen">
-        <video #video playsinline loop preload="none" width="1280" height="720" [attr.aria-label]="entry.word"
+        <video #video playsinline preload="none" width="1280" height="720" [attr.aria-label]="entry.word"
           [defaultPlaybackRate]="speed()" [playbackRate]="speed()" [src]="videoUrl(entry)"
-          (waiting)="waitForVideo(video)" (playing)="syncVideo(video)" (pause)="syncVideo(video)"
-          (error)="videoError(video)"></video>
+          (waiting)="waitForVideo(video)" (playing)="syncVideo(video)"
+          (ended)="ended(video)" (error)="videoError(video)"></video>
         @if (buffering()) { <progress aria-label="Đang tải video QIPEDC"></progress> }
       </div>
     }
@@ -62,11 +81,21 @@
           @if (clip) {
             <span>{{ clip.id }} · {{ clip.region ? 'Miền Bắc (mã B)' : 'Không ghi vùng' }}</span>
           } @else if (item?.metadata; as meta) {
-            <span>Bản xem thử · {{ meta.signer }}</span>
+            @if (meta.kind === 'continuous') {
+              <span>Đã duyệt · {{ meta.signer }} · {{ meta.attribution }}</span>
+            } @else {
+              <span>ViSign · {{ meta.signer }} · Bản xem thử{{ meta.coverage?.face === 0 ? ' · Thiếu nét mặt' : '' }}</span>
+            }
           } @else {
             <span>Tệp trên máy</span>
           }
         </div>
+        @if (!clip && pairId()) {
+          <div class="modes" role="group" aria-label="Cách xem bản quay">
+            <button type="button" [attr.aria-pressed]="!showVideo" (click)="switchMode('pose')">Pose</button>
+            <button type="button" [attr.aria-pressed]="showVideo" (click)="switchMode('video')">Video</button>
+          </div>
+        }
         <div class="controls">
           <label for="speed">Tốc độ</label>
           <select id="speed" #rate (change)="changeSpeed(rate.value)">
@@ -74,7 +103,7 @@
               <option [value]="value" [selected]="value === speed()">{{ value.toString().replace('.', ',') }}×</option>
             }
           </select>
-          <button type="button" (click)="toggle()" [disabled]="buffering()">
+          <button type="button" (click)="toggle()" [disabled]="showVideo && pairFailed()">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               @if (playing()) { <path d="M8 5v14m8-14v14"/> } @else { <path d="M6 4v16l13-8Z"/> }
             </svg>
@@ -86,7 +115,7 @@
     @let matches = displayedEntries();
     @if (matches.length) {
       <div class="dictionary" aria-live="polite">
-        @if (!dictionaryOnly) { <h3>Từ điển QIPEDC</h3> }
+        @if (!dictionaryOnly) { <h3>Bản quay khác từ QIPEDC</h3> }
         @for (entry of matches; track entry.id) {
           <div class="entry">
             @if (entry !== clip || videoFailed()) {
@@ -111,7 +140,9 @@
           </div>
         }
         @if (!clip) { <p class="hint">Cần mạng để xem video từ QIPEDC.</p> }
-        @if (clip && item) { <button type="button" class="back" (click)="showPose()">Quay lại bản xem thử</button> }
+        @if (clip && item) {
+          <button type="button" class="back" (click)="showPose()">{{ item.metadata?.kind === 'continuous' ? 'Quay lại Pose' : 'Quay lại bản xem thử' }}</button>
+        }
       </div>
     } @else if (!item && !loading()) {
       <div class="empty">

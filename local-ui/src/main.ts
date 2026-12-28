@@ -4,8 +4,12 @@ import {
 import {bootstrapApplication} from '@angular/platform-browser';
 import {defineCustomElements} from 'pose-viewer/loader';
 
+type Player = HTMLPoseViewerElement | HTMLVideoElement;
+
 interface Metadata {
-  kind: 'sentence' | 'label';
+  kind: 'sentence' | 'label' | 'continuous';
+  video_id?: string;
+  coverage?: {face: number};
   signer: string;
   labels: string[];
   attribution: string;
@@ -49,6 +53,9 @@ class TranslateComponent implements OnDestroy {
   readonly preview = signal<Preview | null>(null);
   readonly entries = signal<DictionaryEntry[]>([]);
   readonly selected = signal<DictionaryEntry | null>(null);
+  readonly pairId = signal('');
+  readonly mode = signal<'pose' | 'video'>('pose');
+  readonly pairFailed = signal(false);
   readonly displayedEntries = computed(() => {
     const current = this.selected();
     // Keep the definition of the playing clip next to its caption, above alternatives.
@@ -66,10 +73,14 @@ class TranslateComponent implements OnDestroy {
   readonly input = viewChild.required<ElementRef<HTMLTextAreaElement>>('input');
   readonly viewer = viewChild<ElementRef<HTMLPoseViewerElement>>('viewer');
   readonly video = viewChild<ElementRef<HTMLVideoElement>>('video');
+  readonly pairedVideo = viewChild<ElementRef<HTMLVideoElement>>('pairedVideo');
   private readonly changes = inject(ChangeDetectorRef);
   private request?: AbortController;
   private playbackTimeout?: ReturnType<typeof setTimeout>;
   private videoTimeout?: ReturnType<typeof setTimeout>;
+  private restart?: ReturnType<typeof setTimeout>;
+  private pendingSeek?: number;
+  private playAttempt = 0;
 
   private show(blob: Blob, name: string, metadata?: Metadata) {
     this.loading.set(true);
@@ -81,6 +92,15 @@ class TranslateComponent implements OnDestroy {
   private playbackError() {
     this.clearPreview();
     this.error.set('Không phát được tệp pose. Hãy kiểm tra tệp hoặc thử lại.');
+  }
+
+  async prepareCanvas(viewer: HTMLPoseViewerElement): Promise<void> {
+    const model = await viewer.getPose();
+    if (!model || viewer !== this.viewer()?.nativeElement) return;
+    // The viewer draws every listed component in image coordinates. World
+    // points are hip-relative; keep the frames and original file intact.
+    model.header.components = model.header.components.filter(c => c.name !== 'POSE_WORLD_LANDMARKS');
+    viewer.style.setProperty('--ratio', String(model.header.width / model.header.height));
   }
 
   async start(preview: Preview) {
@@ -105,7 +125,7 @@ class TranslateComponent implements OnDestroy {
       // Replace the typed query only once the current local file is playable.
       if (!preview.metadata) this.text.set('');
       this.loading.set(false);
-      if (preview.metadata?.kind === 'label' && this.request) {
+      if (preview.metadata && this.request) {
         void this.lookupDictionary(this.text(), this.request);
       }
     } catch {
@@ -117,27 +137,103 @@ class TranslateComponent implements OnDestroy {
     const rate = Number(value);
     if (!speeds.includes(rate)) return;
     this.speed.set(rate);
-    const player = this.selected() ? this.video()?.nativeElement : this.viewer()?.nativeElement;
+    const player = this.activePlayer();
     if (player) player.playbackRate = rate;
     try {
       localStorage.setItem(speedKey, String(rate));
     } catch { /* Keep the in-memory selection for this visit. */ }
   }
 
-  async toggle() {
-    const player = this.selected() ? this.video()?.nativeElement : this.viewer()?.nativeElement;
-    if (!player || this.loading()) return;
+  private activePlayer(): Player | undefined {
+    if (this.selected()) return this.video()?.nativeElement;
+    return this.mode() === 'video' ? this.pairedVideo()?.nativeElement : this.viewer()?.nativeElement;
+  }
+
+  private stop(): void {
+    ++this.playAttempt;
+    clearTimeout(this.restart);
+    this.restart = undefined;
+    clearTimeout(this.videoTimeout);
+    this.buffering.set(false);
+    void this.activePlayer()?.pause();
+    this.playing.set(false);
+  }
+
+  private async play(player: Player): Promise<void> {
+    const attempt = ++this.playAttempt;
+    this.playing.set(true);
     try {
-      if (player.paused) await player.play();
-      else await player.pause();
-      if (!this.selected() && player === this.viewer()?.nativeElement) this.playing.set(!player.paused);
+      await player.play();
     } catch {
-      if (player === this.video()?.nativeElement) {
-        if (player.paused) this.videoError(player);
-      } else if (!this.selected() && player === this.viewer()?.nativeElement) {
-        this.playbackError();
-      }
+      // A switch or pause rejects a pending HTMLMediaElement.play().
+      if (attempt !== this.playAttempt || player !== this.activePlayer()) return;
+      if (player instanceof HTMLVideoElement) this.videoError(player);
+      else this.playbackError();
     }
+  }
+
+  toggle(): void {
+    const player = this.activePlayer();
+    if (!player || this.loading()) return;
+    if (this.playing()) return this.stop();
+    if (player.currentTime >= player.duration) player.currentTime = 0;
+    void this.play(player);
+  }
+
+  ended(player: Player): void {
+    if (player !== this.activePlayer() || !this.playing() || this.restart !== undefined) return;
+    if (player instanceof HTMLVideoElement && !player.ended) return;
+    // pose-viewer stops its interval past duration but doesn't set paused. Keep
+    // the last frame visible and the user's play intent separate for this gap.
+    void player.pause();
+    if (!(player instanceof HTMLVideoElement)) player.currentTime = player.duration;
+    this.restart = setTimeout(() => {
+      this.restart = undefined;
+      if (player !== this.activePlayer() || !this.playing()) return;
+      player.currentTime = 0;
+      void this.play(player);
+    }, 500);
+  }
+
+  switchMode(mode: 'pose' | 'video'): void {
+    const viewer = this.viewer()?.nativeElement;
+    const video = this.pairedVideo()?.nativeElement;
+    if (!viewer || !video || this.selected() || mode === this.mode()) return;
+    const resume = this.playing();
+    const time = this.restart !== undefined ? 0 : this.pendingSeek ?? this.activePlayer()!.currentTime;
+    this.stop();
+    this.mode.set(mode);
+    this.pendingSeek = undefined;
+    if (mode === 'video') {
+      this.selectVideo(video, time, resume);
+    } else {
+      viewer.currentTime = Math.min(time, viewer.duration);
+      viewer.playbackRate = this.speed();
+      if (resume) void this.play(viewer);
+    }
+  }
+
+  private selectVideo(video: HTMLVideoElement, time: number, resume: boolean): void {
+    this.pendingSeek = time;
+    this.playing.set(resume);
+    if (this.pairFailed()) return;
+    video.playbackRate = this.speed();
+    if (video.readyState < video.HAVE_CURRENT_DATA) this.waitForVideo(video);
+    if (video.readyState >= video.HAVE_METADATA) this.seekVideo(video);
+    if (resume) void this.play(video);
+  }
+
+  seekVideo(video: HTMLVideoElement): void {
+    if (video !== this.activePlayer() || this.pendingSeek === undefined) return;
+    video.currentTime = this.pendingSeek;
+    this.pendingSeek = undefined;
+  }
+
+  retryPair(): void {
+    const video = this.pairedVideo()!.nativeElement;
+    this.pairFailed.set(false);
+    video.load();
+    this.selectVideo(video, this.pendingSeek ?? 0, this.playing());
   }
 
   videoUrl(entry: DictionaryEntry): string {
@@ -145,20 +241,27 @@ class TranslateComponent implements OnDestroy {
   }
 
   watch(entry: DictionaryEntry): void {
-    this.resetVideo();
-    void this.viewer()?.nativeElement.pause();
+    if (this.mode() === 'video') {
+      const viewer = this.viewer()!.nativeElement;
+      viewer.currentTime = Math.min(viewer.duration, this.pendingSeek ?? this.pairedVideo()!.nativeElement.currentTime);
+      this.pendingSeek = undefined;
+    }
+    this.stop();
+    this.releaseVideo(this.video()?.nativeElement);
+    this.mode.set('pose');
+    this.videoFailed.set(false);
     this.selected.set(entry);
     // Mount and play within this user gesture, including on mobile browsers.
     this.changes.detectChanges();
     const video = this.video()!.nativeElement;
     this.waitForVideo(video);
-    void this.toggle();
+    void this.play(video);
     video.scrollIntoView({block: 'nearest'});
   }
 
   private activeVideo(video: HTMLVideoElement): boolean {
     // load() rejects a pending play() before Angular detaches the previous element.
-    return video === this.video()?.nativeElement && video.hasAttribute('src');
+    return video === this.activePlayer() && video.hasAttribute('src');
   }
 
   waitForVideo(video: HTMLVideoElement): void {
@@ -172,35 +275,39 @@ class TranslateComponent implements OnDestroy {
     if (!this.activeVideo(video)) return;
     clearTimeout(this.videoTimeout);
     this.buffering.set(false);
-    this.playing.set(!video.paused);
   }
 
   videoError(video: HTMLVideoElement): void {
+    if (video === this.pairedVideo()?.nativeElement && video.hasAttribute('src')) {
+      // A background error must not stop a pose or a separate dictionary clip.
+      this.pairFailed.set(true);
+      if (this.activeVideo(video)) {
+        this.pendingSeek ??= video.currentTime;
+        const resume = this.playing();
+        this.stop();
+        this.playing.set(resume);
+      }
+      return;
+    }
     if (!this.activeVideo(video)) return;
-    this.releaseVideo();
+    this.stop();
+    this.releaseVideo(video);
     this.videoFailed.set(true);
   }
 
-  private releaseVideo(): void {
-    clearTimeout(this.videoTimeout);
-    const video = this.video()?.nativeElement;
+  private releaseVideo(video?: HTMLVideoElement): void {
     if (video) {
       video.pause();
       video.removeAttribute('src');
       video.load();
     }
-    this.buffering.set(false);
-    this.playing.set(false);
-  }
-
-  private resetVideo(): void {
-    this.releaseVideo();
-    this.selected.set(null);
-    this.videoFailed.set(false);
   }
 
   showPose(): void {
-    this.resetVideo();
+    this.stop();
+    this.releaseVideo(this.video()?.nativeElement);
+    this.selected.set(null);
+    this.videoFailed.set(false);
     const viewer = this.viewer()?.nativeElement;
     if (viewer) viewer.playbackRate = this.speed();
   }
@@ -209,7 +316,12 @@ class TranslateComponent implements OnDestroy {
     clearTimeout(this.playbackTimeout);
     this.request?.abort();
     this.request = undefined;
-    this.resetVideo();
+    this.showPose();
+    this.releaseVideo(this.pairedVideo()?.nativeElement);
+    this.pendingSeek = undefined;
+    this.mode.set('pose');
+    this.pairId.set('');
+    this.pairFailed.set(false);
     this.entries.set([]);
     const current = this.preview();
     if (current) URL.revokeObjectURL(current.url);
@@ -251,6 +363,7 @@ class TranslateComponent implements OnDestroy {
     const timeout = setTimeout(() => request.abort(), 15000);
     try {
       const response = await this.post('/api/translate', text, request);
+      if (request !== this.request) return;
       if (!response.ok) {
         const body = await response.json();
         if (request !== this.request) return;
@@ -263,13 +376,18 @@ class TranslateComponent implements OnDestroy {
         return;
       }
       const metadata: Metadata = JSON.parse(response.headers.get('X-VSL-Metadata') || 'null');
+      if (metadata.video_id) {
+        if (!/^[0-9a-f]{64}$/.test(metadata.video_id)) throw new Error('Invalid video ID');
+        this.pairId.set(metadata.video_id);
+        this.changes.detectChanges(); // start the one preload before reading the pose body
+      }
       const blob = await response.blob();
       if (request !== this.request) return;
       const name = metadata.labels.map(label => label.replaceAll('_', ' ')).join(' → ');
       this.show(blob, name, metadata);
     } catch {
       if (request !== this.request) return;
-      this.loading.set(false);
+      this.clearPreview();
       this.error.set('Không thể kết nối máy chủ cục bộ. Hãy kiểm tra dịch vụ rồi thử lại.');
     } finally {
       clearTimeout(timeout);
@@ -277,8 +395,10 @@ class TranslateComponent implements OnDestroy {
   }
 
   private post(path: string, text: string, request: AbortController) {
+    const headers = new Headers({'Content-Type': 'application/json'});
+    if (path === '/api/translate') headers.set('X-VSL-Playback', 'paired');
     return fetch(path, {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
+      method: 'POST', headers,
       body: JSON.stringify({text}), signal: request.signal,
     });
   }
