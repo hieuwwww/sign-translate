@@ -28,11 +28,13 @@ class VideoInfo:
     height: int
 
 
-def probe(path: Path, *, decode: bool = False) -> VideoInfo:
+def probe(path: Path, *, decode: bool = False, packets: bool = False) -> VideoInfo:
     """Decode candidate samples; a fast-start MP4 header survives a truncated download."""
     fields = 'stream=duration,nb_frames,time_base,width,height'
     if decode:
         fields += ':frame=best_effort_timestamp'
+    elif packets:
+        fields += ':packet=pts'
     result = subprocess.run([
         'ffprobe', '-v', 'error', '-protocol_whitelist', 'file', '-f', 'mov',
         '-select_streams', 'v:0', '-show_entries', fields, '-of', 'json', str(path.resolve()),
@@ -46,17 +48,21 @@ def probe(path: Path, *, decode: bool = False) -> VideoInfo:
         raise ValueError('Thời lượng video không hợp lệ')
     count = int(stream['nb_frames']) if 'nb_frames' in stream else None
     times = []
-    if decode:
-        frames = data.get('frames', [])
+    if decode or packets:
+        # Already verified H.264 assets: presentation order can differ from packet order.
+        frames = data.get('frames' if decode else 'packets', [])
+        field = 'best_effort_timestamp' if decode else 'pts'
+        if not decode:
+            frames.sort(key=lambda frame: frame.get(field, 0))
         if not frames or (count is not None and len(frames) != count):
             raise ValueError('Không giải mã đủ khung hình')
         num, den = map(int, stream.get('time_base', '').split('/'))
         if num <= 0 or den <= 0:
             raise ValueError('Sai đơn vị thời gian video')
         for frame in frames:
-            if 'best_effort_timestamp' not in frame:
+            if field not in frame:
                 raise ValueError('Thiếu mốc khung hình')
-            pts = frame['best_effort_timestamp']
+            pts = frame[field]
             if not times:
                 origin = pts
             t = (pts - origin) * num / den

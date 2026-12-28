@@ -28,11 +28,23 @@ def _metadata(signer: str, label: str, source: str, digest: str) -> dict:
                 extractor=EXTRACTOR, source_sha256=source, pose_sha256=digest)
 
 
-def read(root: Path, signer: str, label: str, digest: str) -> Pose:
-    payload = _path(root, signer, label).read_bytes()
+def original(root: Path, signer: str, label: str, digest: str) -> tuple[Path, Path, str]:
+    binary = _path(root, signer, label)
+    record = json.loads(binary.with_suffix('.json').read_bytes())
+    if record != _metadata(signer, label, record['source_sha256'], digest):
+        raise ValueError('Thông tin nguồn pose đã thay đổi')
+    return root / assets.member(signer, label), binary, record['source_sha256']
+
+
+def checked_bytes(path: Path, digest: str) -> bytes:
+    payload = path.read_bytes()
     if sha256(payload).hexdigest() != digest:
         raise ValueError('Sai mã kiểm tra pose')
-    return pose.decode(payload)
+    return payload
+
+
+def read(root: Path, signer: str, label: str, digest: str) -> Pose:
+    return pose.decode(checked_bytes(_path(root, signer, label), digest))
 
 
 def _cached(root: Path, signer: str, label: str, source: str | None = None) -> tuple[Pose, str]:

@@ -33,8 +33,8 @@ def _key(value) -> str:
     return sha256(json.dumps(value, sort_keys=True, allow_nan=False, separators=(',', ':')).encode()).hexdigest()
 
 
-def inspect_clip(path: Path, item: Pose) -> dict:
-    info = video.probe(path, decode=True)
+def inspect_clip(path: Path, item: Pose, *, verified: bool = False) -> dict:
+    info = video.probe(path, decode=not verified, packets=verified)
     frames, fps = len(item.body), float(item.body.fps)
     dimensions = item.header.dimensions
     if (frames < 2 or frames != len(info.timestamps) or (info.width, info.height) !=
