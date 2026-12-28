@@ -113,6 +113,7 @@ python3 -m vsl lookup 'Xin chào.' --news .vsl/local/samples.csv
 
 ## Nguồn và kiểm tra
 
+- [Nghiên cứu webcam/video → pose → SignWriting](docs/research/vsl-webcam-signwriting.md): phân biệt lớp vẽ trực tiếp với phiên âm cả ký hiệu, cách lưu mốc và đánh giá trên người ký miền Bắc.
 - [Từ điển QIPEDC](https://qipedc.moet.gov.vn/dictionary) · [giới thiệu nguồn ba miền](https://qipedc.moet.gov.vn/slang2) · [thiết kế B3 và đối chiếu mã](docs/superpowers/specs/2026-12-25-vsl-qipedc-design.md). App phát video tại nguồn, không kèm kho video hoặc bộ pose QIPEDC.
 - [ViSign-V1, Hoang Diep Nguyen và cộng sự](https://zenodo.org/records/23457803), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): `region_03`, góc `front`. Video mẫu rời ghép các clip nguyên vẹn theo thứ tự, bỏ âm thanh, mã hóa lại H.264.
 - [Parallel-Corpus-Vie-VSL, BichDiep](https://github.com/BichDiep/Parallel-Corpus-Vie-VSL/tree/f57558c3fa79ced8a961cba825157c573fd4c74d): câu nguồn `Vie10k.txt` và bảng đối chiếu dựa trên chú thích đích. Chỉ dùng cho nghiên cứu và giáo dục; trích dẫn kho khi sử dụng.
