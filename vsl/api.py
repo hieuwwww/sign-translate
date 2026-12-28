@@ -2,13 +2,15 @@
 
 import json
 import struct
+from collections.abc import Iterator
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from subprocess import TimeoutExpired
+from tempfile import TemporaryDirectory
 from threading import BoundedSemaphore
 
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -33,10 +35,17 @@ def pose_response(payload: bytes, metadata: dict) -> Response:
     })
 
 
+def video_snapshot() -> Iterator[Path]:
+    # FileResponse opens its path after the handler returns. Keep a private copy
+    # alive for the request, including range transfers and client disconnects.
+    with TemporaryDirectory() as directory:
+        yield Path(directory) / 'clip.mp4'
+
+
 @dataclass(frozen=True)
 class Clip:
     id: str
-    mp4: Path
+    mp4: Path | None
     video_digest: str
     binary: Path
     pose_digest: str
@@ -47,7 +56,9 @@ class Clip:
             payload = lexicon.checked_bytes(self.binary, self.pose_digest)
         except (OSError, ValueError):
             return error(503, 'unavailable', 'Pose của bản quay đã thay đổi. Hãy kiểm tra lại nguồn.')
-        return pose_response(payload, dict(metadata, **self.quality, video_id=self.id))
+        if self.mp4 is not None:
+            metadata['video_id'] = self.id
+        return pose_response(payload, dict(metadata, **self.quality))
 
 
 def visign_clips(root: Path, index: dict) -> dict[tuple[str, str], Clip]:
@@ -67,6 +78,8 @@ def visign_clips(root: Path, index: dict) -> dict[tuple[str, str], Clip]:
 
 def contributed_clips(root: Path, rows: list) -> tuple[dict, dict]:
     contributions, videos = {}, {}
+    if not rows:  # Cannot check the corpus quarantine, even for a direct MP4 request.
+        return contributions, videos
     for record in pairs.load(root):
         key = catalog.key(record['text'])
         contributions.setdefault(key, []).append(record)
@@ -76,7 +89,12 @@ def contributed_clips(root: Path, rows: list) -> tuple[dict, dict]:
         record, = matches
         version = record['review_key']
         mp4, binary = record['video_sha256'], record['pose_sha256']
-        videos[version] = Clip(version, root / 'pairs' / f'{mp4}.mp4', mp4,
+        path = root / 'pairs' / f'{mp4}.mp4'
+        try:
+            available = pairs.digest(path) == mp4
+        except OSError:
+            available = False
+        videos[version] = Clip(version, path if available else None, mp4,
                                root / 'pairs' / f'{binary}.pose', binary,
                                {k: record[k] for k in ('frames', 'fps', 'coverage')})
     return contributions, videos
@@ -127,13 +145,16 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
         return JSONResponse({'source': 'QIPEDC', 'entries': matches}, headers={'Cache-Control': 'no-store'})
 
     @app.get('/api/videos/{version}.mp4')
-    def movie(version: str) -> Response:
+    def movie(version: str, snapshot: Path = Depends(video_snapshot)) -> Response:
         clip = videos.get(version)
-        if not clip:
+        if not clip or clip.mp4 is None:
             return error(404, 'not_found', 'Không có bản quay này.')
         try:
-            if pairs.digest(clip.mp4) == clip.video_digest:
-                return FileResponse(clip.mp4, media_type='video/mp4', headers={'Cache-Control': 'no-store'})
+            with snapshot.open('xb') as out:
+                digest = pairs.digest(clip.mp4, copy_to=out)
+            if digest == clip.video_digest:
+                return FileResponse(snapshot, media_type='video/mp4',
+                                    headers={'Cache-Control': 'no-store', 'ETag': f'"{digest}"'})
         except OSError:
             pass
         return error(503, 'unavailable', 'Video bị thiếu hoặc đã thay đổi. Hãy kiểm tra lại nguồn.')

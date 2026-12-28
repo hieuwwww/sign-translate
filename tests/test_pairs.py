@@ -11,10 +11,10 @@ from tests.test_pose import sample
 from vsl import video
 
 
-def movie(path, color='red', *, vfr=False):
+def movie(path, color='red', *, drop_until=None):
     subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i',
                     f'color=c={color}:s=640x480:r=30:d=1', '-f', 'lavfi', '-i', 'anullsrc=d=1',
-                    '-vf', 'select=not(eq(n\\,9))' if vfr else 'null', '-vsync', '0',
+                    '-vf', f'select=not(between(n\\,9\\,{drop_until}))' if drop_until else 'null', '-vsync', '0',
                     '-c:v', 'libx264', '-threads', '1', '-c:a', 'aac', str(path)], check=True)
 
 
@@ -140,8 +140,33 @@ class PairTests(PairCase):
         self.missing.add('LEFT_HAND_LANDMARKS')
         self.assertTrue(self.prepare(self.row | dict(sign_end='0.6'))['issues'])
 
+    def test_vfr_gap_does_not_extend_selected_interval(self):
+        movie(self.clip, drop_until=20)  # PTS jumps from 8/30 to 21/30 s.
+        self.row.update(sign_start='0', sign_end='0.3')
+        item, = self.approve()['items']
+        self.assertEqual(item['frame_range'], [0, 9])
+        self.assertEqual(item['frames'], 9)
+        clip = self.root / 'pairs' / f"{item['video_sha256']}.mp4"
+        self.assertAlmostEqual(video.duration(clip), 0.3)
+
+    def test_vfr_start_inside_gap_cannot_silently_lose_time(self):
+        movie(self.clip, drop_until=20)
+        self.assertTrue(self.prepare(self.row | dict(sign_start='0.3', sign_end='0.9'))['issues'])
+
+    def test_reimport_replaces_overlong_vfr_pair_before_approval(self):
+        movie(self.clip, drop_until=20)
+        self.row.update(sign_start='0', sign_end='0.3')
+        # Emulate a previous encoder that extended the last frame to the next PTS.
+        encode = video.prepare_clip
+        with patch.object(video, 'prepare_clip', side_effect=lambda src, out, sign: encode(src, out, [0, 0.7])):
+            self.approve()
+        self.assertEqual(self.pairs.load(self.root), [])
+        fixed = self.prepare(self.row)
+        self.assertEqual((fixed['extracted'], fixed['pending'], fixed['ready']), (1, 1, 0))
+        self.assertEqual(fixed['items'][0]['frames'], 9)
+
     def test_vfr_and_corrupt_input(self):
-        movie(self.clip, vfr=True)
+        movie(self.clip, drop_until=9)
         raw = self.clip.read_bytes()
         full = self.row | dict(sign_start='', sign_end='')
         result = self.prepare(full)

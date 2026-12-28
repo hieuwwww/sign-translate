@@ -60,6 +60,25 @@ class PairedAPI(PairCase):
         self.assertEqual(self.post(client, 'bác sĩ').status_code, 503)
         self.extract.assert_not_called()
 
+    def test_range_uses_verified_recording_at_response_handoff(self):
+        from fastapi.responses import FileResponse
+
+        client = self.client()
+        meta = json.loads(self.post(client, 'bác sĩ').headers['X-VSL-Metadata'])
+        url = f"/api/videos/{meta['video_id']}.mp4"
+        original = self.mp4.read_bytes()
+        transmit = FileResponse.__call__
+
+        async def replace_before_streaming(response, scope, receive, send):
+            self.clip.replace(self.mp4)
+            await transmit(response, scope, receive, send)
+
+        with patch.object(FileResponse, '__call__', replace_before_streaming):
+            result = client.get(url, headers={'Range': 'bytes=0-1023'})
+        self.assertEqual(result.status_code, 206)
+        self.assertEqual(result.content, original[:1024])
+        self.assertEqual(client.get(url).status_code, 503)
+
     def test_approved_pair(self):
         self.approve()
         client = self.client()
@@ -82,6 +101,37 @@ class PairedAPI(PairCase):
         self.assertEqual(self.post(current, self.row['text']).status_code, 409)
         self.assertEqual(current.get(url).status_code, 404)
         self.assertEqual(self.post(current, TEXT).status_code, 200)
+
+    def test_unavailable_contributed_video_keeps_only_approved_pose(self):
+        item, = self.approve()['items']
+        folder = self.root / 'pairs'
+        mp4 = folder / f"{item['video_sha256']}.mp4"
+        pose = (folder / f"{item['pose_sha256']}.pose").read_bytes()
+        for condition in ('changed', 'missing'):
+            with self.subTest(condition=condition):
+                if condition == 'changed':
+                    self.clip.replace(mp4)
+                else:
+                    mp4.unlink()
+                client = self.client()
+                result = self.post(client, TEXT)
+                self.assertEqual(result.content, pose)
+                meta = json.loads(result.headers['X-VSL-Metadata'])
+                self.assertEqual(meta['status'], 'approved')
+                self.assertNotIn('video_id', meta)
+                self.assertEqual(client.get(f"/api/videos/{item['review_key']}.mp4").status_code, 404)
+
+    def test_missing_corpus_keeps_quarantined_contribution_offline(self):
+        from fastapi.testclient import TestClient
+        from vsl.api import create_app
+
+        self.row['text'] = 'Ví dụ bị chặn.'
+        self.approve()
+        url = f"/api/videos/{self.row['review_key']}.mp4"
+        self.assertEqual(self.client().get(url).status_code, 404)
+        with TestClient(create_app(self.root)) as missing:
+            self.assertEqual(self.post(missing, self.row['text']).status_code, 503)
+            self.assertEqual(missing.get(url).status_code, 404)
 
     def test_broken_index(self):
         client = self.client()

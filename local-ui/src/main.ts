@@ -79,6 +79,7 @@ class TranslateComponent implements OnDestroy {
   private playbackTimeout?: ReturnType<typeof setTimeout>;
   private videoTimeout?: ReturnType<typeof setTimeout>;
   private restart?: ReturnType<typeof setTimeout>;
+  private atPairEnd = false;
   private pendingSeek?: number;
   private playAttempt = 0;
 
@@ -161,6 +162,7 @@ class TranslateComponent implements OnDestroy {
 
   private async play(player: Player): Promise<void> {
     const attempt = ++this.playAttempt;
+    if (!this.selected()) this.atPairEnd = false;
     this.playing.set(true);
     try {
       await player.play();
@@ -176,13 +178,19 @@ class TranslateComponent implements OnDestroy {
     const player = this.activePlayer();
     if (!player || this.loading()) return;
     if (this.playing()) return this.stop();
-    if (player.currentTime >= player.duration) player.currentTime = 0;
+    if (player.currentTime >= player.duration || (this.atPairEnd && !this.selected())) {
+      this.pendingSeek = undefined;
+      player.currentTime = 0;
+    }
     void this.play(player);
   }
 
   ended(player: Player): void {
     if (player !== this.activePlayer() || !this.playing() || this.restart !== undefined) return;
     if (player instanceof HTMLVideoElement && !player.ended) return;
+    // The MP4 lasts one frame longer than the pose timeline. Pausing cancels
+    // the timer but must preserve the completed loop across a mode switch.
+    if (this.pairId() && !this.selected()) this.atPairEnd = true;
     // pose-viewer stops its interval past duration but doesn't set paused. Keep
     // the last frame visible and the user's play intent separate for this gap.
     void player.pause();
@@ -224,7 +232,8 @@ class TranslateComponent implements OnDestroy {
   }
 
   seekVideo(video: HTMLVideoElement): void {
-    if (video !== this.activePlayer() || this.pendingSeek === undefined) return;
+    // Late metadata from a timed-out load must not consume the retry position.
+    if (this.pairFailed() || video !== this.activePlayer() || this.pendingSeek === undefined) return;
     video.currentTime = this.pendingSeek;
     this.pendingSeek = undefined;
   }
@@ -318,6 +327,7 @@ class TranslateComponent implements OnDestroy {
     this.request = undefined;
     this.showPose();
     this.releaseVideo(this.pairedVideo()?.nativeElement);
+    this.atPairEnd = false;
     this.pendingSeek = undefined;
     this.mode.set('pose');
     this.pairId.set('');

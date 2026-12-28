@@ -71,6 +71,8 @@ curl --fail -sS -H 'Content-Type: application/json' \
 
 Với `X-VSL-Playback: paired`, một bản quay khớp có thêm `video_id` và `coverage`. App hiển thị **Pose** mặc định, tải nền `GET /api/videos/{video_id}.mp4` (hỗ trợ `Range`) và chuyển **Video** đúng vị trí. Sau mỗi vòng, khung cuối dừng khoảng 500 ms thực. Mẫu đóng góp đủ điều kiện trả `kind: "continuous"`, `status: "approved"`. Nhiều mẫu được duyệt cùng khớp trả 409. Danh mục đóng góp hỏng trả 503; kiểm và chạy lại `prepare-pairs` trước khi khởi động lại API. Không gửi tiêu đề này thì API giữ kết quả B2.
 
+Khi nạp danh mục, nếu MP4 đóng góp thiếu hoặc sai mã kiểm tra, API chỉ trả pose đã duyệt còn hợp lệ. Nếu thiếu dữ liệu câu tiếng Việt, API tạm ngừng phục vụ các video đóng góp vì không thể kiểm tra các câu bị cách ly. Mỗi yêu cầu MP4, kể cả `Range`, cần chỗ tạm trong container bằng dung lượng clip. API kiểm tra và gửi cùng một bản sao, rồi dọn bản sao khi kết thúc yêu cầu. Kho `.vsl/` vẫn được gắn chỉ đọc.
+
 `POST /api/dictionary` trả `200` với `source: "QIPEDC"` và `entries` (ở đây có `D0151B`, `region: "B"`). `region: null` là không ghi vùng. Danh sách rỗng nghĩa là không khớp nguyên mục; `422` là sai đầu vào, `503` là chưa có danh mục hợp lệ. Giao diện tra thêm nguyên văn khi `/api/translate` trả `404 not_found` hoặc phát được pose. Lỗi QIPEDC không chặn pose. Câu bị chặn, lỗi dịch vụ hay lỗi giải mã không chuyển sang nguồn khác.
 
 ### Nhập video đóng góp và duyệt từng cặp
@@ -86,6 +88,8 @@ tn-01,Nguồn thử nghiệm,pending,,Thái Nguyên,P01,Xin chào.,video/clip.mp
 2. Chạy một lần nhập tại một thời điểm: `docker compose run --rm vsl prepare-pairs --source .vsl/local/samples.csv`. Hoặc `.venv/bin/python -m vsl prepare-pairs --source .vsl/local/samples.csv` trên máy. Công cụ xuất MP4 H.264 không tiếng, đưa video có nhịp khung biến thiên về 30 fps và trích pose **từ MP4 sẽ phát**. Xem `items`, `issues`, `pending` và tỷ lệ khung có mặt, tay trái, tay phải, ít nhất một tay trong `coverage`.
 3. Mở `.vsl/pairs/<video_sha256>.mp4` và `.vsl/pairs/<pose_sha256>.pose` theo báo cáo. Sau khi đối chiếu nghĩa, vùng, người ký, nét mặt và chuyển động, người duyệt điền `review=approved`, `reviewer` và chép `review_key` của chính cặp đã xem. Chạy lại lệnh; cặp không đổi được tính vào `reused`. Đổi nội dung, người ký, chữ hoặc mốc thì cần duyệt lại. Chỉ mẫu Thái Nguyên đã duyệt có phát hiện mặt mới vào `ready`. Không ghi đè nguồn, không đưa dữ liệu thử vào bảng chính.
 4. Chạy `docker compose restart api` để nạp lại sau khi kiểm tra báo cáo. Lệnh **thay** danh mục, không cộng dồn: những dòng lỗi trả mã 2 và bị loại, dòng hợp lệ vẫn được ghi. Bảng sai cấu trúc hoặc bị gián đoạn trước lúc thay `index.json` thì bản cũ còn hiệu lực. Khi rút quyền, `docker compose stop api` trước, bỏ dòng khỏi bảng, nhập lại và xác nhận đã loại rồi `docker compose up -d --wait api frontend`. Tệp cũ ngoài danh mục không được phục vụ; tự quản lý thời hạn lưu trên máy.
+
+Nếu mốc ký rơi vào khoảng mất khung, công cụ giới hạn thời lượng theo mốc kết thúc đã chọn và báo lỗi khi lệch quá một khung. Khi nhập lại, cặp 30 fps từng bị đổi nhịp và lệch quá một khung sẽ được trích lại; kiểm tra `review_key` mới trước khi duyệt.
 
 ## 3. Xuất tệp riêng và đối chiếu video
 

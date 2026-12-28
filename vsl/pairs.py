@@ -11,6 +11,7 @@ from hashlib import sha256
 from pathlib import Path
 from subprocess import TimeoutExpired
 from tempfile import TemporaryDirectory
+from typing import BinaryIO
 
 from pose_format import Pose
 
@@ -21,11 +22,13 @@ OPTIONAL = {'sign_start', 'sign_end', 'speech_start', 'speech_end', 'review_key'
 COMPONENTS = {'FACE_LANDMARKS': 'face', 'LEFT_HAND_LANDMARKS': 'left', 'RIGHT_HAND_LANDMARKS': 'right'}
 
 
-def digest(path: Path) -> str:
+def digest(path: Path, *, copy_to: BinaryIO | None = None) -> str:
     checksum = sha256()
     with path.open('rb') as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b''):
             checksum.update(block)
+            if copy_to is not None:
+                copy_to.write(block)
     return checksum.hexdigest()
 
 
@@ -103,8 +106,18 @@ def _review_key(record: dict) -> str:
                                         'sign', 'video_sha256', 'pose_sha256')})
 
 
+def _fits_interval(record: dict) -> bool:
+    # Older VFR cuts could hold a frame past sign_end. Rebuild only affected pairs.
+    if not record['resampled'] or not record['sign']:
+        return True
+    start, end = record['sign']
+    return abs(record['frames'] - (end - start) * record['fps']) <= 1 + 1e-5
+
+
 def _pending(record: dict) -> list[str]:
     reasons = []
+    if not _fits_interval(record):
+        reasons.append('Thời lượng lệch mốc ký, cần trích lại')
     if not record['coverage']['face']:
         reasons.append('Thiếu nét mặt')
     if record['region'] != catalog.REGION:
@@ -146,7 +159,7 @@ def _derive(folder: Path, work: Path, source: Path, sign: list[float] | None, pr
     original = work / 'input.mp4'
     shutil.copyfile(source, original)
     identity = dict(source_sha256=digest(original), sign=sign, extractor=lexicon.EXTRACTOR)
-    if previous and all(previous[k] == v for k, v in identity.items()):
+    if previous and _fits_interval(previous) and all(previous[k] == v for k, v in identity.items()):
         mp4 = folder / (previous['video_sha256'] + '.mp4')
         binary = folder / (previous['pose_sha256'] + '.pose')
         if (mp4.is_file() and binary.is_file() and digest(mp4) == previous['video_sha256']

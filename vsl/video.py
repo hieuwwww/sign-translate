@@ -86,7 +86,9 @@ def prepare_clip(source: Path, dest: Path, sign: list[float] | None) -> dict:
     variable = any(abs(t - i * step) > min(0.001, step / 4) for i, t in enumerate(times))
     filters = f'trim=start_frame={first}:end_frame={stop},setpts=PTS-STARTPTS'
     if variable:
-        filters += ',fps=30'
+        # The last selected frame can last until a much later source PTS.
+        # Bound duplicates on the 30 fps timeline as well as trimming the input.
+        filters += f',fps=30,trim=end_frame={round((end - times[first]) * 30)}'
     filters += ',pad=ceil(iw/2)*2:ceil(ih/2)*2'
     proc = subprocess.run([
         'ffmpeg', '-nostdin', '-v', 'error', '-xerror', '-n', '-protocol_whitelist', 'file',
@@ -97,7 +99,7 @@ def prepare_clip(source: Path, dest: Path, sign: list[float] | None) -> dict:
     if proc.returncode:
         raise ValueError('Không thể chuẩn hóa đoạn ký: ' + proc.stderr.decode(errors='replace')[-300:])
     actual = probe(dest)
-    expected = (times[stop] if stop < len(times) else info.seconds) - times[first]
+    expected = end - start
     if (not variable and actual.frame_count != stop - first) or abs(actual.seconds - expected) > (
             1/30 if variable else step) + 1e-5:
         raise ValueError('Thời lượng hoặc số khung video sau khi cắt không khớp')

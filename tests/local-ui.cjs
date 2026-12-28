@@ -446,6 +446,36 @@ async function testLoopDelay(player, changeRate = false) {
   console.log(`  ${await player.evaluate(v => v.tagName)} ${result.speed}×: ${Math.round(result.ms)} ms`);
 }
 
+async function testLateMetadata(page) {
+  page.setDefaultTimeout(6000);
+  await page.clock.install();
+  const release = Promise.withResolvers();
+  await page.route(`${origin}/api/videos/*.mp4`, async route => {
+    await release.promise;
+    await route.continue();
+  }, {times: 1});
+  await page.goto(origin + '/sign/translate/');
+  const input = page.getByRole('textbox');
+  const button = name => page.getByRole('button', {name, exact: true});
+  await input.fill('xin lỗi');
+  await input.press('Control+Enter');
+  await button('Phát').waitFor();
+  await page.locator('pose-viewer').evaluate(v => v.currentTime = 1.25);
+  await button('Video').click();
+  await page.getByRole('progressbar', {name: 'Đang tải bản quay'}).waitFor();
+  await page.clock.fastForward(16000);
+  await button('Thử lại').waitFor();
+  // The first attempt finishes late while its error is still on screen.
+  release.resolve();
+  const ready = () => page.waitForFunction(() => document.querySelector('video').readyState >= 2);
+  await ready();
+  await button('Thử lại').click();
+  await ready();
+  const [paused, time] = await page.locator('video').evaluate(v => [v.paused, v.currentTime]);
+  assert.ok(paused && Math.abs(time - 1.25) <= 1/30, `Sau khi thử lại: paused=${paused}, t=${time}`);
+  console.log('OK: paused position survives a timeout and late video metadata');
+}
+
 async function testPairedPlayback(page) {
   const errors = [], local = [], outbound = [];
   page.setDefaultTimeout(6000);
@@ -549,6 +579,19 @@ async function testPairedPlayback(page) {
   await nearEnd(video);
   await showPose.click();
   assert.ok(await pose.evaluate(v => !v.paused && v.currentTime < 0.5));
+  // A finished pose ends one frame before its MP4 duration. Keep that last
+  // frame when paused, but an explicit replay must start at zero immediately.
+  const heldPose = await nearEnd(pose);
+  await speed.selectOption('0.25');
+  await pause.click();
+  await showVideo.click();
+  await sameFrame(video, heldPose);
+  assert.equal(await playing(video), false);
+  await play.click();
+  const replay = await video.evaluate(v => v.currentTime);
+  assert.ok(replay < 0.2, `Phát lại sau khi đổi chế độ bắt đầu tại ${replay}`);
+  await showPose.click();
+  await speed.selectOption('1.5');
   await nearEnd(pose);
   const old = await pose.elementHandle();
   await picker.setInputFiles(file);
@@ -589,6 +632,7 @@ async function testPairedPlayback(page) {
 (async () => {
   const browser = await chromium.launch();
   try {
+    await testLateMetadata(await browser.newPage({reducedMotion: 'reduce'}));
     await testPairedPlayback(await browser.newPage({viewport: {width: 1360, height: 840}}));
     await testDictionary(await browser.newPage({viewport: {width: 1360, height: 840}}));
     await testLocalTranslation(await browser.newPage({viewport: {width: 1360, height: 840}}));
