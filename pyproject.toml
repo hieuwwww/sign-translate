@@ -4,6 +4,8 @@ version = "0.1.0"
 requires-python = "==3.11.*"
 dependencies = [
     "fastapi>=0.115,<1",
+    "jdk4py>=21,<22",
+    "jpype1>=1.6,<2",
     "pose-format[mediapipe]==0.15.0",
     "spoken-to-signed",
     "uvicorn>=0.30,<1",
