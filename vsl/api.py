@@ -15,7 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import assets, catalog, lexicon, pairs, pose, qipedc, video
+from . import assets, catalog, compose, lexicon, pairs, pose, qipedc, qmedia, video
 
 
 class Translation(BaseModel):
@@ -100,6 +100,66 @@ def contributed_clips(root: Path, rows: list) -> tuple[dict, dict]:
     return contributions, videos
 
 
+def dictionary_clips(root: Path, entries: dict) -> dict[str, Clip]:
+    clips = {}
+    for code, record in qmedia.load(root, entries).items():
+        base = root / qmedia.MEDIA / code
+        mp4, binary = record['video_sha256'], record['pose_sha256']
+        version = sha256((code + mp4 + binary).encode()).hexdigest()
+        clips[code] = Clip(version, base.with_suffix('.mp4'), mp4, base.with_suffix('.pose'), binary,
+                           {k: record[k] for k in ('frames', 'fps', 'coverage')})
+    return clips
+
+
+def compose_response(root: Path, text: str, entries: dict, media: dict, index: dict) -> Response:
+    result = compose.resolve(text, entries, media, index)
+    parts = result['parts']
+    if result['missing']:
+        missing = ', '.join(dict.fromkeys(result['missing']))
+        return error(404, 'missing_parts', f'Chưa có mẫu để ghép: {missing}.')
+    too_long = 'Câu quá dài. Hãy chia thành các câu ngắn hơn.'
+    if len(parts) > compose.MAX_PARTS:
+        return error(422, 'too_long', too_long)
+    items, frames = [], 0
+    try:
+        for part in parts:
+            if part['source'] == 'QIPEDC':
+                clip = media[part['id']]
+                if frames + clip.quality['frames'] > pose.MAX_COMPOSE_FRAMES:
+                    return error(422, 'too_long', too_long)
+                item = pose.decode(lexicon.checked_bytes(clip.binary, clip.pose_digest))
+            else:
+                key = part['signer'], part['key']
+                item = lexicon.read(root, *key, index[key])
+            frames += len(item.body)
+            if frames > pose.MAX_COMPOSE_FRAMES:
+                return error(422, 'too_long', too_long)
+            items.append(item)
+        if len(items) == 1:
+            # A punctuation variant of an isolated word is still a whole word.
+            if 'id' in parts[0]:
+                clip = media[parts[0]['id']]
+                payload = lexicon.checked_bytes(clip.binary, clip.pose_digest)
+            else:
+                payload = lexicon.checked_bytes(lexicon._path(root, *key), index[key])
+            fps = float(items[0].body.fps)
+        else:
+            payload, frames, fps = pose.compose(items)
+    except OverflowError:
+        return error(422, 'too_long', too_long)
+    except (KeyError, OSError, ValueError, IndexError, ArithmeticError, struct.error):
+        return error(503, 'unavailable', 'Không thể ghép đủ các ký hiệu. Hãy kiểm tra lại dữ liệu.')
+    signers = {p['signer'] for p in parts}
+    same = len(signers) == 1 and None not in signers
+    sources = {p['source'] for p in parts}
+    credit = [video.VISIGN_CREDIT] if 'ViSign' in sources else []
+    if 'QIPEDC' in sources:
+        credit.append('Từ điển QIPEDC · ' + qipedc.DICTIONARY)
+    return pose_response(payload, dict(kind='composed', status='preview', frames=frames, fps=fps,
+                                       signer=parts[0]['signer'] if same else '', labels=[p['label'] for p in parts],
+                                       parts=parts, rule=result['rule'], attribution=' '.join(credit)))
+
+
 def create_app(root: Path = Path('.vsl')) -> FastAPI:
     # Automatic redirects behind nginx would send clients to the Docker hostname.
     app = FastAPI(openapi_url=None, redirect_slashes=False)
@@ -113,11 +173,13 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
         entries = None
     index = lexicon.load(root)
     singles = visign_clips(root, index)
+    media = dictionary_clips(root, entries or {}) if rows else {}
     try:
         contributions, videos = contributed_clips(root, rows)
     except (OSError, ValueError, KeyError, TypeError):
         contributions, videos = None, {}
     videos.update({c.id: c for c in singles.values()})
+    videos.update({c.id: c for c in media.values()})
     total = len(lexicon.keys())
     # Bound simultaneous allocations of full MediaPipe tensors per API process.
     workers = BoundedSemaphore(2)
@@ -136,12 +198,14 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
 
     @app.post('/api/dictionary')
     @app.post('/api/dictionary/')
-    def dictionary(body: Translation) -> Response:
+    def dictionary(body: Translation, request: Request) -> Response:
         if not body.text.strip():
             return error(422, 'invalid_text', 'Hãy nhập một từ hoặc câu tiếng Việt.')
         if entries is None:
             return error(503, 'unavailable', 'Không tra được QIPEDC. Hãy chạy prepare-qipedc và khởi động lại API.')
         matches = entries.get(qipedc.key(body.text), [])
+        if request.headers.get('X-VSL-Playback') == 'compose':
+            matches = [dict(e, paired=e['id'] in media) for e in matches]
         return JSONResponse({'source': 'QIPEDC', 'entries': matches}, headers={'Cache-Control': 'no-store'})
 
     @app.get('/api/videos/{version}.mp4')
@@ -167,9 +231,11 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
         if not rows:
             return error(503, 'unavailable', 'Thiếu dữ liệu câu tiếng Việt. Hãy chuẩn bị lại bộ dữ liệu.')
 
-        match = catalog.resolve(rows, body.text)
+        extended = request.headers.get('X-VSL-Playback') == 'compose'
+        selected = request.headers.get('X-VSL-Entry') if extended else None
+        match = catalog.resolve(rows, body.text.replace('_', ' ') if extended else body.text)
         status = match['status']
-        paired = request.headers.get('X-VSL-Playback') == 'paired'
+        paired = extended or request.headers.get('X-VSL-Playback') == 'paired'
         if status == 'blocked':
             return error(409, status, 'Mẫu này đang chờ kiểm tra lại nghĩa. Hãy thử câu khác.')
         if status == 'ambiguous':
@@ -181,12 +247,28 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
             matches = contributions.get(catalog.key(body.text), [])
             if len(matches) > 1:
                 return error(409, 'ambiguous', 'Có nhiều bản quay đã duyệt cần đối chiếu.')
-            if matches:
+            if matches and not selected:
                 record, = matches
                 with workers:
                     return videos[record['review_key']].respond(dict(
                         kind='continuous', status='approved', region=record['region'], ids=[record['id']],
                         signer=record['signer'], labels=[record['text']], attribution=record['source']))
+        if extended and (status == 'not_found' or selected):
+            if entries is None:
+                return error(503, 'unavailable', 'Không tra được QIPEDC. Hãy chạy prepare-qipedc và khởi động lại API.')
+            group = entries.get(qipedc.key(body.text), [])
+            if group or selected:
+                if selected:
+                    group = [e for e in group if e['id'] == selected]
+                entry = compose.variant(body.text.strip().rstrip('.').strip(), group, media)
+                if not entry:
+                    return error(404, 'not_found', 'Chưa có pose cho mục từ này.')
+                with workers:
+                    return media[entry['id']].respond(dict(
+                        kind='dictionary', status='preview', entry=entry['id'], region=entry['region'],
+                        signer='', labels=[entry['word']], attribution='Từ điển QIPEDC · ' + qipedc.DICTIONARY))
+            with workers:
+                return compose_response(root, body.text, entries, media, index)
         if status == 'not_found':
             return error(404, status, 'Chưa có mẫu cho nội dung này. Hãy thử một câu mẫu hoặc một từ.')
         signer = match['signer']

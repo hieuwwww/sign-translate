@@ -1,0 +1,75 @@
+"""Segment an unlisted sentence without silently dropping an unknown word."""
+
+import unicodedata
+
+from . import catalog, qipedc
+
+MAX_PARTS = 12
+# Attested ViSign labels, not a general Vietnamese grammar. Negative order:
+# Parallel-Corpus-Vie-VSL 281, 5361 and 5609; UỐNG also occurs in 5138.
+SUBJECTS = {'TÔI', 'BẠN', 'CHÚNG TÔI', 'HỌ'}
+VERBS = {'BIẾT', 'UỐNG', 'ĐI', 'NÓI', 'HỌC', 'NGHE', 'NHÌN', 'ĐỌC', 'VIẾT', 'NGỦ',
+         'CHẠY', 'YÊU', 'MUA', 'LÀM', 'GỌI', 'ĐẾN', 'NHẬN', 'CHO', 'KIỂM TRA'}
+
+
+def phrase(entry: dict) -> bool:
+    return (entry['tl'].strip().casefold() not in {'câu', 'câu hỏi'} and
+            not any(c in entry['word'] for c in '?!;:') and qipedc.key(entry['word']) != 'tôi yêu bạn')
+
+
+def variant(text: str, group: list[dict], media: dict) -> dict | None:
+    return min((e for e in group if e['id'] in media), default=None,
+               key=lambda e: (e['region'] != 'B', e['word'] != text, e['id']))
+
+
+def resolve(text: str, entries: dict, media: dict, index: dict) -> dict:
+    clean = ' '.join(unicodedata.normalize('NFC', text).replace('_', ' ').split())
+    question = clean.endswith('?')
+    if clean.endswith(('.', '?', '!')):
+        clean = clean[:-1].rstrip()
+    tokens = clean.split()
+    signs = {}
+    for signer, label in index:
+        signs.setdefault(qipedc.key(label), {})[signer] = label
+
+    # Minimum uncovered tokens, then minimum parts. Try long spans first to
+    # settle ties. Retain missing tokens so that no partial result is playable.
+    n = len(tokens)
+    best = {n: (0, 0, [])}
+    for start in reversed(range(n)):
+        options = []
+        for end in range(min(n, start + 9), start, -1):  # longest pinned label
+            word = ' '.join(tokens[start:end])
+            key = catalog.key(word)
+            choices = signs.get(key)
+            entry = variant(word, [e for e in entries.get(key, []) if phrase(e)], media)
+            if choices:
+                part = dict(choices=choices, label=key.upper(), source='ViSign', region=catalog.REGION)
+            elif entry:
+                part = dict(id=entry['id'], label=entry['word'].upper(), source='QIPEDC',
+                            region=entry['region'], signer=None)
+            elif end == start + 1 or key in entries:
+                part = dict(missing=word)
+            else:
+                continue
+            missing, count, suffix = best[end]
+            options.append((missing + (end - start if 'missing' in part else 0), count + 1, [part, *suffix]))
+        best[start] = min(options, key=lambda opt: opt[:2])
+
+    parts = best[0][2]
+    missing = [p['missing'] for p in parts if 'missing' in p]
+    if missing or not parts:
+        return dict(parts=[], missing=missing or [text], rule=None)
+    groups = [set(p['choices']) for p in parts if 'choices' in p]
+    common = set.intersection(*groups) if groups else set()
+    for part in parts:
+        choices = part.pop('choices', None)
+        if choices:
+            signer = min(common or choices, key=lambda s: (s != 'S010', s))
+            part.update(signer=signer, key=choices[signer])
+    rule = 'literal'
+    if (not question and len(parts) == 3 and parts[0]['label'] in SUBJECTS and
+            parts[1]['label'] == 'KHÔNG' and parts[2]['label'] in VERBS and 'key' in parts[2]):
+        parts[1], parts[2] = parts[2], parts[1]
+        rule = 'negative'
+    return dict(parts=parts, missing=[], rule=rule)

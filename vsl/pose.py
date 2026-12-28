@@ -13,7 +13,8 @@ from pathlib import Path
 
 import numpy as np
 from pose_format import Pose
-from pose_format.pose_header import PoseHeader
+from pose_format.numpy import NumPyPoseBody
+from pose_format.pose_header import PoseHeader, PoseHeaderDimensions
 from pose_format.utils.holistic import holistic_components
 from spoken_to_signed.gloss_to_pose import concatenate_poses
 from spoken_to_signed.gloss_to_pose.concatenate import active_signing_span
@@ -21,6 +22,7 @@ from spoken_to_signed.gloss_to_pose.concatenate import active_signing_span
 from . import video
 
 MAX_SIGN_SECONDS = 0.8
+MAX_COMPOSE_FRAMES = 1800
 
 
 def _hand_frames(pose: Pose) -> np.ndarray:
@@ -114,11 +116,55 @@ def stitch(poses: list[Pose], *, spans: list[tuple[int, int]] | None = None) -> 
 
 def binary(poses: list[Pose]) -> tuple[bytes, int, float]:
     joined = stitch(poses)
+    return _serialize(joined)
+
+
+def _serialize(joined: Pose) -> tuple[bytes, int, float]:
     stream = BytesIO()
     joined.write(stream)
     payload = stream.getvalue()
     checked = decode(payload, joined)
     return payload, len(checked.body), float(checked.body.fps)
+
+
+def compose(items: list[Pose]) -> tuple[bytes, int, float]:
+    """Fit the upper body once per clip. Keep the full signing motion at its native speed."""
+    fps = 30
+    lengths = [max(2, round(len(p.body) * fps / p.body.fps)) for p in items]
+    if sum(lengths) > MAX_COMPOSE_FRAMES:
+        raise OverflowError('Câu quá dài. Hãy chia thành các câu ngắn hơn.')
+    blocks, scores = [], []
+    for item, count in zip(items, lengths, strict=True):
+        body = item.body
+        positions = np.ma.getdata(body.data)
+        shoulders = positions[:, 0, [11, 12], :2][(body.confidence[:, 0, [11, 12]] > 0.3).all(axis=1)]
+        if not len(shoulders):
+            raise ValueError('Thiếu hai vai')
+        width = np.median(np.linalg.norm(shoulders[:, 0] - shoulders[:, 1], axis=1))
+        if width < 1:
+            raise ValueError('Sai khoảng cách hai vai')
+        # Sample whole observations, preserving detection masks and handedness.
+        times = np.linspace(0, len(body) - 1, count).round().astype(int)
+        coords, confidence = positions[times].copy(), body.confidence[times].copy()
+        coords[:, :, :543, :2] -= np.median(shoulders.mean(axis=1), axis=0)
+        coords[:, :, :543, :2] *= 200 / width
+        confidence[:, :, 25:33] = 0  # lower legs are extrapolated well beyond the image
+        # World coordinates have a separate reference frame. Exclude them from the 2D fit.
+        if blocks:
+            alpha = np.arange(1, 5, dtype=np.float32)[:, None, None, None] / 5
+            visible = np.minimum(scores[-1][-1:], confidence[:1])
+            blocks.append((1 - alpha) * blocks[-1][-1:] + alpha * coords[:1])
+            scores.append(np.repeat(visible, len(alpha), axis=0))
+        blocks.append(coords)
+        scores.append(confidence)
+    data, confidence = np.concatenate(blocks), np.concatenate(scores)
+    xy = data[:, :, :543, :2]
+    visible = xy[confidence[:, :, :543] > 0]
+    low, high = visible.min(axis=0), visible.max(axis=0)
+    size = math.ceil(max(high - low)) + 40
+    xy += (size - high - low) / 2
+    header = PoseHeader(0.2, PoseHeaderDimensions(size, size, 0), holistic_components())
+    return _serialize(Pose(header, NumPyPoseBody(fps, data, confidence)))
 
 
 def _encode(result: dict, path: Path) -> dict:
