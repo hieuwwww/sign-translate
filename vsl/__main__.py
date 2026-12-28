@@ -29,16 +29,17 @@ def arguments():
     prepare_poses = commands.add_parser('prepare-poses', help='Trích và kiểm tra từ điển pose cục bộ')
     motion = commands.add_parser('prepare-motion', help='Lập chỉ mục gợi ý từ qua webcam')
     grammar = commands.add_parser('prepare-grammar', help='Tải VnCoreNLP và trích các cặp cấu trúc Việt–VSL')
+    gloss = commands.add_parser('gloss', help='Thử trật tự ký hiệu theo ngữ pháp, không cần video')
     pairs = commands.add_parser('prepare-pairs', help='Nhập bảng MP4 và trích pose toàn đoạn')
     pairs.add_argument('--source', required=True, type=Path, help='Bảng CSV đầy đủ các bản quay')
     review = commands.add_parser('review', help='Xuất hàng đợi duyệt và ưu tiên xin mẫu')
     lookup = commands.add_parser('lookup', help='Tra nguyên câu tiếng Việt')
     pose = commands.add_parser('pose', help='Xuất khung xương từ các clip ký hiệu rời')
-    for command in (prepare, dictionary, media, prepare_poses, motion, grammar, pairs, review, lookup, pose):
+    for command in (prepare, dictionary, media, prepare_poses, motion, grammar, gloss, pairs, review, lookup, pose):
         command.add_argument('--data', type=Path, default=Path('.vsl'), help='Thư mục bộ đệm')
     for command in (review, lookup):
         command.add_argument('--news', type=Path, help='Bảng CSV chứa mẫu ký liền cục bộ')
-    for command in (lookup, pose):
+    for command in (lookup, pose, gloss):
         command.add_argument('text', help='Câu giữ nguyên dấu tiếng Việt và dấu hỏi')
     pose.add_argument('--output', type=Path, required=True, help='Tệp .pose mới kèm JSON truy nguyên')
     lookup.add_argument('--output', type=Path, help='Xuất MP4 kèm JSON truy nguyên')
@@ -65,6 +66,15 @@ def run(args) -> int:
     if args.command == 'prepare-grammar':
         from . import vncorenlp
         emit(vncorenlp.prepare(root))
+        return 0
+
+    if args.command == 'gloss':
+        from . import grammar, vncorenlp
+        analyze = vncorenlp.load(root)
+        if not analyze:
+            raise ValueError('Chưa bật được VnCoreNLP. Hãy chạy prepare-grammar và kiểm tra môi trường Java.')
+        result = grammar.convert(args.text, analyze)
+        emit(dict(rule=result.rule, gloss=result.gloss, status='preview'))
         return 0
 
     if args.command == 'prepare-motion':
