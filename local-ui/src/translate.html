@@ -1,11 +1,13 @@
 <header>
   <h1><img src="assets/logo.svg" alt="" width="27" height="30"> Dịch ký hiệu</h1>
+  @if (!reverse()) {
   <input type="file" accept=".pose" #picker hidden
     (change)="picker.files?.[0] && open(picker.files![0]); picker.value = ''">
   <button class="open" type="button" (click)="picker.click()">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19V5h7l2 3h9v11H3Zm0 0 3-8h15"/></svg>
     Mở tệp .pose
   </button>
+  }
 </header>
 
 @let item = preview();
@@ -13,14 +15,22 @@
 @let showVideo = !clip && mode() === 'video';
 @let dictionaryOnly = entries().length && (!item || clip);
 @let pairedEntry = item?.metadata?.entry;
-<main [class.dragging]="dragging()" (drop)="drop($event)"
-  (dragover)="$event.preventDefault(); dragging.set(true)" (dragleave)="dragging.set(false)">
+<main [class.dragging]="dragging()" [class.reverse]="reverse()" (drop)="drop($event)"
+  (dragover)="$event.preventDefault(); dragging.set(!reverse())" (dragleave)="dragging.set(false)">
   <div class="direction">
-    <label for="vietnamese">Tiếng Việt</label>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
-    <h2 id="target">{{ dictionaryOnly || pairedEntry ? 'Từ điển QIPEDC' : mixed() ? 'Chuỗi ký hiệu' : item && !item.metadata ? 'Tệp trên máy' : 'Ký hiệu miền Bắc (Thái Nguyên)' }}</h2>
+    @if (reverse()) { <h2 id="camera-title">Ký hiệu qua webcam</h2> }
+    @else { <label for="vietnamese">Tiếng Việt</label> }
+    <button type="button" class="swap" aria-label="Đổi chiều" (click)="swap()"
+      [title]="reverse() ? 'Nhập tiếng Việt' : 'Tra từ qua webcam'">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18l-5-5m5 13H3l5 5"/></svg>
+      <span>Đổi chiều</span>
+    </button>
+    <h2 id="target">{{ reverse() ? 'Tiếng Việt · Gợi ý từ' : dictionaryOnly || pairedEntry ? 'Từ điển QIPEDC' : mixed() ? 'Chuỗi ký hiệu' : item && !item.metadata ? 'Tệp trên máy' : 'Ký hiệu miền Bắc (Thái Nguyên)' }}</h2>
   </div>
 
+  @if (reverse()) {
+    <app-camera />
+  } @else {
   <form action="/api/translate" method="post" novalidate (submit)="$event.preventDefault(); translate()">
     <textarea id="vietnamese" name="text" required #input [value]="text()" (input)="edit(input.value)" rows="4"
       maxlength="500" placeholder="Nhập một từ hoặc câu…" spellcheck="false" autocomplete="off"
@@ -166,14 +176,20 @@
       </div>
     }
   </section>
+  }
 </main>
 
 <footer>
-  <p>Ưu tiên mẫu nguyên câu. Bản ghép từ các ký hiệu rời chưa được duyệt nghĩa và có thể thiếu nét mặt.</p>
+  @if (reverse()) {
+    <p>Gợi ý thử nghiệm theo chuyển động của từng từ. Hãy xem mẫu để đối chiếu trước khi chọn.</p>
+  } @else {
+    <p>Ưu tiên mẫu nguyên câu. Bản ghép từ các ký hiệu rời chưa được duyệt nghĩa và có thể thiếu nét mặt.</p>
+  }
   <details>
     <summary>Nguồn dữ liệu và giấy phép</summary>
     @if (!clip && item?.metadata; as meta) { <p>{{ meta.attribution }}</p> }
-    @if (entries().length) { <p>Từ điển và video ký hiệu: QIPEDC (Bộ Giáo dục và Đào tạo). Mã không ghi vùng chưa được xác nhận là dùng chung cả nước.</p> }
+    @if (reverse()) { <p>Tra từ từ mẫu ViSign-V1 (CC BY 4.0) và QIPEDC. Theo dõi điểm bằng MediaPipe Holistic (Apache 2.0).</p> }
+    @if (entries().length || reverse() || mixed()) { <p>Từ điển và video ký hiệu: QIPEDC (Bộ Giáo dục và Đào tạo). Mã không ghi vùng chưa được xác nhận là dùng chung cả nước.</p> }
     <p>Giao diện cục bộ tùy chỉnh từ Rylo Translate © 2022 Nagish Inc.
       <a href="LICENSE.md">Giấy phép giao diện</a> · <a href="3rdpartylicenses.txt">Thư viện</a>
     </p>

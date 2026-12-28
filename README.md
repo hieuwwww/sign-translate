@@ -1,17 +1,20 @@
-# Tiếng Việt → Ký hiệu miền Bắc (Thái Nguyên)
+# Tiếng Việt và ký hiệu miền Bắc (Thái Nguyên)
 
 Nhập **xin lỗi** rồi nhấn **Dịch**. App mở **Pose** trước và tải nền **Video** của chính lần ký đó. Bấm **Tạm dừng** khi tay đang chuyển động rồi đổi qua lại để so sánh cùng thời điểm. Đổi cách xem giữ tốc độ và trạng thái phát. Mỗi vòng giữ khung cuối khoảng **0,5 giây** ở mọi tốc độ, cả khi xem tệp riêng hoặc video từ điển. Bấm **Tạm dừng** trong khoảng nghỉ để xem lâu hơn, **Phát** để bắt đầu vòng mới.
 
-Với **Mắt tôi bị đau.**, app ghép `MẮT → TÔI → ĐAU` trên máy. Khi chưa có bản quay cả câu, chỉ có pose xem thử. Với **ông bà** hoặc **cấp cứu**, đọc nghĩa rồi chọn **Xem video QIPEDC**. Những video này là nguồn độc lập, chỉ tải khi bấm xem.
+Thử **Tôi không uống.** để xem `TÔI → UỐNG → KHÔNG`. Đây là bản ghép thử từ ba ký hiệu rời, chưa duyệt nghĩa. Khi không có video trọn câu, app chỉ phát pose. Với **ông bà** hoặc **cấp cứu**, app mở cặp Pose và Video nếu đã [nhập mẫu QIPEDC](DOCKER.md#nhập-pose-qipedc-và-lập-chỉ-mục-webcam). Nếu chưa có cặp, chọn **Xem video QIPEDC** để xem qua mạng.
+
+Muốn tìm từ theo động tác? Bấm **Đổi chiều** (⇄), **Bật camera** và cho phép dùng webcam. Khi thấy khung xương, bấm **Bắt đầu ký**, ký một từ rồi bấm **Kết thúc** trong 8 giây. Xem lại mẫu trước khi chọn một gợi ý. Đây là tìm từ theo chuyển động, chưa dịch câu liên tục hay đo độ chính xác trên người mới.
 
 ## Mở app
 
-[Dựng lần đầu bằng Docker Compose](DOCKER.md#1-lấy-mã-và-dựng-lần-đầu) để tải dữ liệu và tạo từ điển. Nếu đã có từ điển pose B2, nâng lên B4 tại gốc repo:
+[Dựng lần đầu bằng Docker Compose](DOCKER.md#1-lấy-mã-và-dựng-lần-đầu) để tải dữ liệu và tạo từ điển. Nếu đã có từ điển pose B2, nâng lên B5 tại gốc repo:
 
 ```bash
 export VSL_UID="$(id -u)" VSL_GID="$(id -g)"
 docker compose build frontend vsl
 docker compose run --rm vsl prepare-qipedc  # bỏ qua nếu đã có danh mục B3
+docker compose run --rm vsl prepare-motion  # dùng được với ViSign trước khi nhập QIPEDC
 docker compose up -d --wait api frontend
 ```
 
@@ -23,6 +26,8 @@ Chọn **Tốc độ** cạnh **Phát / Tạm dừng**. Mặc định **0,75×**
 |---|---|
 | Mắt tôi bị đau. | `MẮT → TÔI → ĐAU` · S010 · 65 khung, 30 fps |
 | Tôi không biết. | `TÔI → BIẾT → KHÔNG` · S010 |
+| Tôi không uống. | `TÔI → UỐNG → KHÔNG` · S010 · 110 khung, 30 fps |
+| Tôi không uống? | `TÔI → KHÔNG → UỐNG` · theo thứ tự nhập |
 | Cái nào là của bạn? | `CÁI → BẠN` · S010_1 |
 | Tôi biết, tôi biết. | `TÔI → BIẾT → TÔI → BIẾT` · S010 |
 | bác sĩ | `BÁC SĨ` · S010 |
@@ -32,13 +37,15 @@ Chọn **Tốc độ** cạnh **Phát / Tạm dừng**. Mặc định **0,75×**
 | xin lỗi | Pose và Video ViSign `S010` · 66 khung, 30 fps. Bản quay khác: QIPEDC `W03990` |
 | Xin chào. | Chưa có mẫu trong từ điển này |
 
-**QIPEDC:** danh mục ghim ngày 25/12/2026 chọn 534 mã B và 2.759 mã không ghi vùng, tổng cộng **3.293 mã, 3.275 nhãn**. Có 18 nhãn có hai mã để chọn và 20 nhãn trùng chữ với ViSign. Đây là số mục tra được, không phải số video đã kiểm hay pose đã tạo. “Không ghi vùng” giữ nguyên thông tin từ nguồn, chưa xác nhận dùng chung cả nước. Tra chữ và nghĩa trên máy; chỉ khi bấm xem, trình duyệt mới lấy MP4 theo mã từ QIPEDC. Nếu cùng có pose, dùng **Quay lại bản xem thử** để đổi nguồn.
+**QIPEDC:** danh mục ghim ngày 25/12/2026 chọn 534 mã B và 2.759 mã không ghi vùng, tổng cộng **3.293 mã, 3.275 nhãn**. Có 18 nhãn có hai mã để chọn và 20 nhãn trùng chữ với ViSign. Đây là số mục tra được, không phải số video đã kiểm hay pose đã tạo. “Không ghi vùng” giữ nguyên thông tin từ nguồn, chưa xác nhận dùng chung cả nước. Tra chữ, nghĩa và các cặp đã nhập trên máy. Chọn **Xem bản** theo mã để đối chiếu các bản quay khác nhau.
 
 **ViSign:** 94/94 clip đủ điều kiện ghép, 84/84 nhãn có mẫu. API phát được 158/158 câu và 81/81 nhãn ngoài tập câu. Ba khóa `lạnh`, `làm ơn`, `có` trùng cả hai tập và trả về câu, tổng cộng **239 đầu vào khác nhau**. Dòng 4202 bị cách ly. Đây là số mẫu chạy được, không phải điểm chính xác ngôn ngữ.
 
 Trong đó **94 đầu vào một clip** dùng 84 bản quay, giữ đủ thời lượng cả video và pose. **145 câu nhiều clip** chỉ có bản ghép pose. Cả 94 MP4 ViSign có pose tương ứng, nhưng không có điểm mặt trong 4.583 khung: đây là mẫu xem thử, cần người ký tại địa phương kiểm tra nghĩa, nét mặt và chuyển tiếp. Tải nền vẫn dùng băng thông, video lỗi có thể thử lại hoặc quay về Pose.
 
-App giữ dấu tiếng Việt, câu hỏi, cảm thán và phủ định. Ưu tiên một bản quay được duyệt khớp cả đầu vào. Tiếp theo tra câu, rồi so **toàn bộ** đầu vào với nhãn. Với 10 nhãn có hai người ký, tra riêng ưu tiên `S010`; câu dùng đúng người ký của corpus. Nếu thiếu pose đã chọn, app báo lỗi. Câu ngoài từ điển không được ghép từ các từ đã biết.
+App ưu tiên bản quay đã duyệt, câu và nhãn ViSign rồi nguyên mục QIPEDC. Với 10 nhãn có hai người ký, tra riêng ưu tiên `S010`; câu có sẵn dùng đúng người ký của corpus. Nếu thiếu pose đã chọn, app báo lỗi. Với câu mới, app tìm các cụm phủ đủ chữ, giữ từ lặp và báo phần thiếu. Khi ghép, ứng dụng tự chọn một bản khả dụng cho mỗi cụm, ưu tiên ViSign rồi mã B. Không coi hai mã có cùng chữ là bằng chứng cùng nghĩa hoặc cùng người ký.
+
+Quy tắc thử chỉ đưa **không** ra cuối câu kể ba thành phần với đại từ, `không` đứng riêng và một số động từ ViSign. Câu hỏi, nhiều phủ định và câu khác như **Tôi không bơi** sẽ xem từng từ theo thứ tự tiếng Việt nếu đủ mẫu. [Chi tiết phạm vi và bằng chứng](docs/superpowers/specs/2026-12-28-vsl-compose-webcam-design.md). Các lệnh CLI `lookup` và `pose` vẫn dành cho mẫu có sẵn.
 
 ## Tra câu và xuất MP4 bằng CLI
 

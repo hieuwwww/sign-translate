@@ -1,4 +1,4 @@
-# Dịch tiếng Việt sang ký hiệu Thái Nguyên bằng Docker Compose
+# Dịch ký hiệu và tra từ qua webcam bằng Docker Compose
 
 `frontend` phục vụ Angular và chuyển `/api/` đến FastAPI. Chỉ nginx mở cổng trên máy, tại `127.0.0.1:8080`. `api` chỉ tham gia mạng nội bộ Compose, đọc `.vsl/` ở chế độ chỉ đọc. `vsl` dùng chung image Python với `api` và có quyền ghi để chuẩn bị dữ liệu hoặc xuất tệp theo lệnh.
 
@@ -18,6 +18,7 @@ docker compose build frontend vsl
 docker compose run --rm vsl prepare
 docker compose run --rm vsl prepare-poses
 docker compose run --rm vsl prepare-qipedc
+docker compose run --rm vsl prepare-motion
 ```
 
 `git submodule status` phải có một dòng `frontend` bắt đầu bằng khoảng trắng và mã `928d49ffe223fccedca64162851d4951b9152ecc`, không có dấu `-` hoặc `+`.
@@ -28,6 +29,24 @@ docker compose run --rm vsl prepare-qipedc
 
 Tạo `.vsl/` bằng tài khoản hiện tại. Lặp lại lệnh `export` trong mỗi shell nếu UID/GID khác `1000:1000`. Đặt đầu ra bên trong `.vsl/` để giữ tệp sau khi container thoát. Dùng `docker compose --progress plain build frontend vsl` để xem chi tiết khi tải gói lần đầu. Nếu đã có hai image và bản sao `.vsl/Vie10k.txt`, `.vsl/lexicon/` cùng `.vsl/qipedc/index.json` đúng phiên bản, có thể đi thẳng tới mục 2 kể cả trên máy không có MP4 hoặc chỉ mục ZIP.
 
+### Nhập pose QIPEDC và lập chỉ mục webcam
+
+Khi có quyền tải và trích cho thử nghiệm cục bộ, thay `CAN_CU_NOI_BO` bằng tham chiếu nội bộ. Chạy thử vài mã trước, sau đó chạy cả lô với cùng tham chiếu. Lệnh không có `--code` duyệt 3.293 mã, có thể cần nhiều giờ và nhiều GB trống.
+
+```bash
+docker compose run --rm vsl prepare-qipedc-poses --rights-ref CAN_CU_NOI_BO --jobs 2 \
+  --code D0151B --code W00432 --code W03990 --code W01122B --code W01122
+docker compose run --rm vsl prepare-qipedc-poses --rights-ref CAN_CU_NOI_BO --jobs 3 \
+  > .vsl/qipedc/import.json 2> .vsl/qipedc/import.log
+docker compose run --rm vsl prepare-motion
+docker compose restart api  # nếu dịch vụ đang chạy
+```
+
+- Mỗi mã có `.mp4`, `.pose` và `.json` trong `.vsl/qipedc/media/`. Pose trích từ chính MP4 phát, giữ đầy đủ khung và điểm mặt. API chỉ nhận mã có bản ghi hoàn tất. Công cụ giả định một người ký trong video minh họa; đây không phải kiểm duyệt thủ công từng video hay xác nhận vùng Thái Nguyên.
+- Chỉ chạy một lô tại một thời điểm (`--jobs` từ 1 đến 4). Chạy lại cùng lệnh sau gián đoạn hoặc lỗi mạng để kiểm mã và dùng lại cặp đúng. Dùng `--refresh --code MÃ` nếu cần tải lại một bản. Dừng trước khi dung lượng trống xuống dưới 2 GiB. Xem `extracted` + `reused` là số tạo được, `ready` là số dùng được, `pending` gồm bản thiếu điểm mặt hoặc bị loại, `issues` là lỗi theo mã (mã thoát 2). Không dùng `prepare-pairs` cho lô này.
+- Nếu phát hiện nhiều người ký, mặt bị che hoặc bản có vấn đề, dừng API, tạo tệp rỗng `.vsl/qipedc/media/MÃ.exclude`, lập lại chỉ mục và mở lại dịch vụ. Mã đó không còn dùng làm cặp, thành phần ghép hoặc mẫu webcam. Danh mục gốc vẫn cho xem nguồn trực tuyến như mục chưa nhập. Nếu rút quyền xử lý, dừng dịch vụ và loại dữ liệu liên quan trước khi chạy lại.
+- `prepare-motion` đọc pose ViSign và các cặp QIPEDC hoàn tất tại thời điểm chạy. Báo cáo ghi `qipedc_ready`, `eligible`, `usable`, `skipped`; xem từng lý do nếu mẫu không đủ điểm hoặc chuyển động. Chạy lại lệnh này rồi khởi động lại `api` sau mỗi lần bổ sung dữ liệu. `.vsl/motion.npz` lưu đặc trưng kèm mã kiểm tra pose, không chứa yêu cầu webcam.
+
 ## 2. Tra câu hoặc ký hiệu
 
 ```bash
@@ -37,7 +56,7 @@ curl -sS http://127.0.0.1:8080/api/health
 
 Mở **[trang dịch](http://127.0.0.1:8080/sign/translate/)**, nhập `Mắt tôi bị đau.` hoặc `bác sĩ`, nhấn **Dịch**. Khi thiết bị bật giảm chuyển động, nhấn **Phát** để bắt đầu. Nếu còn thấy giao diện B1, để tab mở vài giây rồi tải lại: worker cũ kiểm tra `ngsw.json`, nhận 404 và tự gỡ. Dừng bằng `docker compose down`.
 
-Để xem chậm, chọn **Tốc độ** bên cạnh nút phát (0,25× đến 1,5×, mặc định 0,75×). Thử `ông bà`, `cấp cứu`, `đặc biệt` và `xin lỗi`. Đọc nghĩa, vùng và mã rồi bấm **Xem video QIPEDC**. Trình duyệt kết nối trực tiếp tới `https://qipedc.moet.gov.vn/videos/{id}.mp4` sau thao tác này; văn bản chỉ gửi tới API cục bộ. Nếu video không phát được, thử lại hoặc mở tại nguồn. Khi ngoại tuyến, vẫn tra được nghĩa và xem pose cục bộ.
+Để xem chậm, chọn **Tốc độ** bên cạnh nút phát (0,25× đến 1,5×, mặc định 0,75×). Thử `ông bà`, `cấp cứu`, `đặc biệt` và `xin lỗi`. Với cặp đã nhập, đổi **Pose / Video** hoặc chọn **Xem bản** theo mã. Mục chưa có cặp chỉ lấy video từ `https://qipedc.moet.gov.vn/videos/{id}.mp4` sau khi bấm **Xem video QIPEDC**. Văn bản chỉ gửi tới API cục bộ. Khi ngoại tuyến, vẫn tra được nghĩa và xem cặp cục bộ.
 
 API trả `{"status":"ready","usable":94,"total":94}` khi đủ dữ liệu **pose ViSign** lúc khởi động. `partial` nghĩa là chỉ một số mẫu dùng được; `unavailable` nghĩa là thiếu bộ câu hoặc không có mẫu đạt. Trạng thái Docker `healthy` cho biết máy chủ phản hồi. Kiểm riêng QIPEDC bằng lệnh bên dưới.
 
@@ -45,6 +64,8 @@ API trả `{"status":"ready","usable":94,"total":94}` khi đủ dữ liệu **po
 |---|---|
 | 422 | Nhập một từ hoặc câu có nội dung, tối đa 500 ký tự. |
 | 404 `not_found` | Thử một ví dụ có sẵn; kiểm tra dấu tiếng Việt và dấu hỏi. |
+| 404 `missing_parts` | Kiểm tra cụm được nêu, nhập thêm cặp nếu có nguồn rồi nạp lại API. |
+| 422 `too_long` | Chia nhỏ câu ghép (tối đa 12 đoạn, 1.800 khung). |
 | 409 `blocked` hoặc `ambiguous` | Mẫu cần đối chiếu nghĩa hoặc có nhiều cách ký. Không thay bằng cách ghép khác. |
 | 503 `unavailable` | Kiểm tra `docker compose ps` và `/api/health`. Nếu báo thiếu hoặc hỏng dữ liệu, chạy các lệnh phục hồi dưới đây. |
 
@@ -65,6 +86,8 @@ curl --fail -sS -D - -H 'Content-Type: application/json' \
   --data '{"text":"Mắt tôi bị đau."}' http://127.0.0.1:8080/api/translate -o "$out"
 curl --fail -sS -D - -H 'Content-Type: application/json' -H 'X-VSL-Playback: paired' \
   --data '{"text":"xin lỗi"}' http://127.0.0.1:8080/api/translate -o /dev/null
+curl --fail -sS -D - -H 'Content-Type: application/json' -H 'X-VSL-Playback: compose' \
+  --data '{"text":"Tôi không uống."}' http://127.0.0.1:8080/api/translate -o /dev/null
 curl --fail -sS -H 'Content-Type: application/json' \
   --data '{"text":"ÔNG_BÀ"}' http://127.0.0.1:8080/api/dictionary
 ```
@@ -74,6 +97,15 @@ Với `X-VSL-Playback: paired`, một bản quay khớp có thêm `video_id` và
 Khi nạp danh mục, nếu MP4 đóng góp thiếu hoặc sai mã kiểm tra, API chỉ trả pose đã duyệt còn hợp lệ. Nếu thiếu dữ liệu câu tiếng Việt, API tạm ngừng phục vụ các video đóng góp vì không thể kiểm tra các câu bị cách ly. Mỗi yêu cầu MP4, kể cả `Range`, cần chỗ tạm trong container bằng dung lượng clip. API kiểm tra và gửi cùng một bản sao, rồi dọn bản sao khi kết thúc yêu cầu. Kho `.vsl/` vẫn được gắn chỉ đọc.
 
 `POST /api/dictionary` trả `200` với `source: "QIPEDC"` và `entries` (ở đây có `D0151B`, `region: "B"`). `region: null` là không ghi vùng. Danh sách rỗng nghĩa là không khớp nguyên mục; `422` là sai đầu vào, `503` là chưa có danh mục hợp lệ. Giao diện tra thêm nguyên văn khi `/api/translate` trả `404 not_found` hoặc phát được pose. Lỗi QIPEDC không chặn pose. Câu bị chặn, lỗi dịch vụ hay lỗi giải mã không chuyển sang nguồn khác.
+
+Với `X-VSL-Playback: compose` (giao diện B5), API giữ các ưu tiên của `paired`, bổ sung cặp từ điển (`kind: dictionary`), rồi mới thử ghép (`kind: composed`, `parts`, `rule`). `rule: negative` là phủ định thử nghiệm; `literal` là xem từng từ theo thứ tự nhập. Câu ghép mới giữ thời lượng từng mẫu, căn vai ở 30 fps và thêm bốn khung chuyển tiếp mỗi chỗ nối. `/api/dictionary` cùng tiêu đề trả `paired` theo mã. Gửi thêm `X-VSL-Entry: W01122` khi dịch `đặc biệt` để chọn đúng bản này. Mã phải thuộc mục đang tra.
+
+### Tra một từ qua webcam
+
+1. Mở trang dịch ở `127.0.0.1` trên Chromium hỗ trợ camera, WebGL và OffscreenCanvas. Bấm **Đổi chiều** rồi **Bật camera**, cấp quyền khi được hỏi. Chỉ khi đó trình duyệt mới tải MediaPipe Holistic 0.5.1675471629 từ chính frontend. Worker dùng mô hình lite, suy luận CPU và WebGL để nạp hình. Nếu gặp lỗi, kiểm tra quyền, đóng ứng dụng đang chiếm camera, kiểm tra WebGL rồi bật lại.
+2. Để mặt, vai và tay trong khung. Hình xem trước được phản chiếu, dữ liệu giữ bên trái/phải của người ký. Bấm **Bắt đầu ký**, thực hiện một từ và bấm **Kết thúc** trong 8 giây. Hết thời gian sẽ bỏ đoạn. Chọn **Xem mẫu**, **Chọn**, **Bỏ qua** hoặc ký lại. **Tắt camera**, đổi chiều hoặc rời trang sẽ dừng luồng, xóa đoạn tạm và hủy yêu cầu đang chờ.
+3. Sau khi bấm **Kết thúc**, `POST /api/suggest` nhận `times` (giây tăng dần, độ dài đoạn 0,2–8 giây) và `frames` (5–180 khung, mỗi khung 44 điểm `[x,y,độ tin cậy]` theo pixel: vai trái, vai phải, 21 điểm tay trái rồi 21 điểm tay phải). Không gửi hình, điểm mặt hoặc âm thanh. Không ghi đoạn vào kho. `422` báo đoạn không hợp lệ hoặc thiếu chuyển động, `503` báo chưa có chỉ mục dùng được, `suggestions: []` khi không đủ gần.
+4. Bộ so mẫu chuẩn hóa theo vai và thời gian, so cổ tay và hình ngón trên 24 mốc, bỏ điểm mất dấu, trả tối đa ba từ khác nhau. Chỉ so mẫu rời ViSign và từ QIPEDC thuộc từ loại phù hợp, tối đa hai tiếng. Kết quả là gợi ý thử nghiệm, không phải xác suất hay bản dịch câu. Đối chiếu bằng chính bản ghi không đánh giá được độ chính xác với người mới.
 
 ### Nhập video đóng góp và duyệt từng cặp
 
@@ -120,7 +152,7 @@ docker compose run --rm vsl lookup 'Mắt tôi bị đau.' --output .vsl/preview
 
 ## 4. Kiểm nhận
 
-Khi app đang chạy và có bộ dữ liệu đã chuẩn bị, kiểm tra từ gốc repo với uv, FFmpeg và Node.js 22.22.1. Hai lệnh `npm` và `playwright-core install` cần mạng nếu máy chưa có các gói và Chromium. Bài kiểm giao diện dùng tệp B1 ở mục 3; có thể đặt `VSL_POSE` trỏ tới tệp `.pose` hợp lệ khác.
+Khi app đang chạy và có bộ dữ liệu đã chuẩn bị, kiểm tra từ gốc repo với uv, FFmpeg và Node.js 22.22.1. Hai lệnh `npm` và `playwright-core install` cần mạng nếu máy chưa có các gói và Chromium. Bài kiểm giao diện cần năm mã thử ở mục 1, chỉ mục chuyển động đã nạp và tệp B1 ở mục 3; có thể đặt `VSL_POSE` trỏ tới tệp `.pose` hợp lệ khác.
 
 ```bash
 uv sync --locked --python 3.11
@@ -132,7 +164,7 @@ npm install --prefix "$tools" playwright-core@1.65.1
 NODE_PATH="$tools/node_modules" node tests/local-ui.cjs
 ```
 
-Các phép đối chiếu dưới đây dùng kho ViSign và QIPEDC gốc, trước khi thêm bản đóng góp trùng chữ. `tests.check_coverage` kiểm cả hai chế độ HTTP: 94/94 pose, 84/84 nhãn, 158/158 câu, 81/81 nhãn ngoài tập câu, 3/3 trường hợp trùng ưu tiên câu, 4202 trả `409 blocked`. Chế độ cặp kiểm thêm 94 đầu vào có pose toàn đoạn và video (`206`), 145 câu chỉ ghép pose. `tests/local-ui.cjs` thử tốc độ, khoảng nghỉ, tải nền, đồng bộ, bàn phím, thay câu, lỗi, mở tệp và màn hình nhỏ. Bài kiểm phát MP4 ViSign trên máy, chặn mạng ngoài, xác nhận URL QIPEDC sau khi bấm xem và dùng MP4 màu do FFmpeg tạo tại chỗ thay video từ điển.
+Các phép đối chiếu dùng kho ViSign và QIPEDC gốc, trước khi thêm bản đóng góp trùng chữ. `tests.check_coverage` kiểm B2, `paired` và `compose`: 94/94 pose, 84/84 nhãn, 158/158 câu, 81/81 nhãn ngoài tập câu, 3/3 trường hợp trùng ưu tiên câu, 4202 trả `409 blocked`. Chế độ cặp kiểm thêm 94 đầu vào có pose toàn đoạn và video (`206`), 145 câu chỉ ghép pose. `tests/local-ui.cjs` thử trình phát, bàn phím, mở tệp, 320 px, câu mới, đổi mã và phát video chỉ khi bấm ở kho chưa nhập (MP4 màu thay cho mạng ngoài). Kiểm webcam phát MP4 `D0151B` cục bộ qua luồng camera giả lập, chạy mô hình thật, thử từ chối/cấp quyền muộn và đổi chiều giữa yêu cầu. Không cần camera vật lý cho bài kiểm này.
 
 ## 5. Phiên bản và cách nâng
 

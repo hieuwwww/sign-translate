@@ -492,7 +492,7 @@ async function testPairedPlayback(page) {
       outbound.push(url.href);
       return route.abort();
     }
-    if (url.pathname.startsWith('/api/videos/')) local.push(url.href);
+    if (url.pathname.startsWith('/api/videos/')) local.push({url: url.href, range: route.request().headers().range});
     return route.continue();
   });
   await page.route(paired, async route => {
@@ -568,7 +568,10 @@ async function testPairedPlayback(page) {
   await showPose.click();
   await sameFrame(pose, vTime);
   assert.ok(await original.evaluate(v => v === document.querySelector('video')));
-  assert.deepEqual(local, [`${origin}/api/videos/${meta.video_id}.mp4`]);
+  // Chromium may seek to the MP4 trailer for metadata, then resume at a
+  // non-zero offset. Only a second load from the beginning is a duplicate.
+  assert.deepEqual([...new Set(local.map(r => r.url))], [`${origin}/api/videos/${meta.video_id}.mp4`]);
+  assert.equal(local.filter(r => !r.range || r.range.startsWith('bytes=0-')).length, 1);
   await play.click();
   await testLoopDelay(pose, true);
   await showVideo.click();
@@ -695,9 +698,153 @@ async function testComposition(page) {
   console.log('OK: new sentences, missing terms, local QIPEDC pairs, region and variant selection');
 }
 
+async function testCamera(page) {
+  const posts = [], errors = [], external = [], models = [];
+  page.setDefaultTimeout(12000);
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('request', request => {
+    if (request.method() === 'POST') posts.push([request.url(), request.postDataJSON()]);
+    if (request.url().includes('/holistic/')) models.push(request.url());
+    if (/^https?:/.test(request.url()) && !request.url().startsWith(origin)) external.push(request.url());
+  });
+  await page.goto(origin + '/sign/translate/');
+  const input = page.getByRole('textbox');
+  const button = name => page.getByRole('button', {name, exact: true});
+  const swap = button('Đổi chiều');
+  await input.fill('Tôi không uống.');
+  assert.equal(await swap.count(), 1, 'Thiếu nút đổi chiều webcam');
+  assert.deepEqual(models, []);
+  await page.evaluate(() => {
+    window.tracks = [];
+    window.constraints = [];
+    window.cameraMode = 'denied';
+    navigator.mediaDevices.getUserMedia = async constraints => {
+      window.constraints.push(constraints);
+      if (window.cameraMode === 'denied') throw new DOMException('Denied', 'NotAllowedError');
+      const canvas = document.createElement('canvas');
+      canvas.width = 640;
+      canvas.height = 360;
+      const stream = canvas.captureStream(30);
+      if (window.sourceVideo) {
+        // A physical webcam keeps producing frames even before the user starts signing.
+        const ctx = canvas.getContext('2d');
+        const draw = () => {
+          if (!stream.active) return;
+          ctx.drawImage(window.sourceVideo, 0, 0, 640, 360);
+          ctx.fillRect(0, 0, 1, 1); // invalidate the cached video frame while paused
+          requestAnimationFrame(draw);
+        };
+        draw();
+      }
+      window.tracks.push(stream.getVideoTracks()[0]);
+      if (window.cameraMode === 'late') await new Promise(resolve => window.givePermission = resolve);
+      return stream;
+    };
+  });
+  await swap.press('Enter');
+  const start = button('Bật camera');
+  await start.waitFor();
+  assert.equal(await page.evaluate(() => window.constraints.length), 0);
+  await start.click();
+  await page.getByRole('alert').getByText(/quyền/).waitFor();
+  await page.evaluate(() => window.cameraMode = 'late');
+  await start.click();
+  await page.waitForFunction(() => window.givePermission);
+  await swap.click();
+  await input.waitFor(); // component destroyed before the permission promise resolves
+  await page.evaluate(() => window.givePermission());
+  await page.waitForFunction(() => window.tracks[0].readyState === 'ended');
+  assert.equal(await input.inputValue(), 'Tôi không uống.');
+  const response = await page.request.post(endpoint, {data: {text: 'ông bà'}, headers: {'X-VSL-Playback': 'compose'}});
+  const meta = JSON.parse(response.headers()['x-vsl-metadata']);
+  await page.evaluate(async id => {
+    window.cameraMode = 'granted';
+    const v = window.sourceVideo = document.createElement('video');
+    v.muted = true;
+    v.src = `/api/videos/${id}.mp4`;
+    await new Promise((resolve, reject) => { v.onloadeddata = resolve; v.onerror = () => reject(Error('Thiếu MP4 D0151B')); });
+  }, meta.video_id);
+  await swap.click();
+  await start.click();
+  const record = button('Bắt đầu ký');
+  await page.waitForFunction(() => document.querySelector('.camera-input canvas')?.width === 640 ||
+    document.querySelector('.camera-input [role=alert]')?.textContent, null, {timeout: 45000});
+  assert.equal(await page.locator('.camera-input [role=alert]').textContent(), '', 'Không chạy được MediaPipe');
+  assert.ok(models.some(url => url.endsWith('.wasm')));
+  assert.deepEqual(posts, []);
+  await record.click();
+  await page.evaluate(async () => {
+    const v = window.sourceVideo;
+    v.playbackRate = .8;
+    const ended = new Promise(resolve => v.onended = resolve);
+    await v.play(); await ended;
+  });
+  assert.deepEqual(posts, []);
+  await button('Kết thúc').click();
+  await page.waitForFunction(() => document.querySelector('.suggestion') || document.querySelector('[role=alert]')?.textContent);
+  assert.equal(posts.length, 1, await page.locator('main').innerText());
+  const [[url, data]] = posts;
+  assert.equal(url, origin + '/api/suggest');
+  assert.deepEqual(Object.keys(data).sort(), ['frames', 'times']);
+  assert.equal(data.frames.length, data.times.length);
+  assert.ok(data.frames.length >= 5 && data.frames.every(f => f.length === 44 && f.every(point => point.length === 3)));
+  assert.ok(data.times.every((t, i) => !i || t > data.times[i-1]));
+  assert.ok(data.frames.some(f => f.slice(2).some(point => point[2] > 0)));
+  const results = await page.locator('.suggestion strong').allTextContents();
+  console.log('  MediaPipe D0151B:', data.frames.length, 'frames, suggestions:', results);
+  assert.ok(results.includes('ông bà') && results.length <= 3, await page.locator('main').innerText());
+  assert.equal(new Set(results).size, results.length);
+  const row = page.locator('.suggestion').first();
+  await row.getByRole('button', {name: /Xem mẫu/}).click();
+  await page.waitForFunction(() => document.querySelector('.camera-results video')?.readyState >= 2);
+  await row.getByRole('button', {name: /Chọn/}).click();
+  await page.locator('output').getByText(results[0], {exact: true}).waitFor();
+  await button('Bỏ qua').click();
+  await row.waitFor({state: 'detached'});
+  await page.setViewportSize({width: 320, height: 700});
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await button('Tắt camera').click();
+  await start.waitFor();
+  assert.equal(await page.evaluate(() => window.tracks.at(-1).readyState), 'ended');
+  await start.click();
+  await record.waitFor({timeout: 45000});
+  const held = Promise.withResolvers(), release = Promise.withResolvers();
+  await page.route(`${origin}/api/suggest`, async route => {
+    held.resolve();
+    await release.promise;
+    await route.fulfill({json: {suggestions: [{id: 'D0151B', word: 'phản hồi cũ'}]}});
+  });
+  await record.click();
+  // Use observed overlay frames instead of assuming a particular device FPS.
+  await page.evaluate(async () => {
+    const ctx = document.querySelector('.camera-input canvas').getContext('2d');
+    const clear = ctx.clearRect.bind(ctx);
+    let remaining = 7;
+    await new Promise(resolve => {
+      ctx.clearRect = (...args) => { clear(...args); if (!--remaining) resolve(); };
+    });
+  });
+  const cancelled = page.waitForEvent('requestfailed', request => request.url() === `${origin}/api/suggest`);
+  await button('Kết thúc').click();
+  await held.promise;
+  await swap.click();
+  await input.waitFor();
+  release.resolve();
+  await cancelled;
+  assert.equal(await page.evaluate(() => window.tracks.at(-1).readyState), 'ended');
+  assert.equal(posts.length, 2);
+  assert.equal(await page.getByText('phản hồi cũ').count(), 0);
+  assert.ok(await page.evaluate(() => window.constraints.every(c => c.audio === false && c.video)));
+  assert.equal(await input.inputValue(), 'Tôi không uống.');
+  assert.deepEqual(errors, []);
+  assert.deepEqual(external, []);
+  console.log('OK: webcam, delayed/denied permission, local model and landmarks only, suggestions, teardown');
+}
+
 (async () => {
   const browser = await chromium.launch();
   try {
+    await testCamera(await browser.newPage());
     await testComposition(await browser.newPage());
     await testLateMetadata(await browser.newPage({reducedMotion: 'reduce'}));
     await testPairedPlayback(await browser.newPage({viewport: {width: 1360, height: 840}}));

@@ -3,6 +3,8 @@ import {
 } from '@angular/core';
 import {bootstrapApplication} from '@angular/platform-browser';
 import {defineCustomElements} from 'pose-viewer/loader';
+import {CameraComponent} from './camera';
+import {facePaths} from './contours';
 
 type Player = HTMLPoseViewerElement | HTMLVideoElement;
 
@@ -39,12 +41,6 @@ interface Preview {
 const speeds = [0.25, 0.5, 0.75, 1, 1.25, 1.5];
 const speedKey = 'vsl.playbackRate';
 
-// Sparse MediaPipe contours: the 2,556 edges of the full mesh obscure expressions.
-const facePaths = [
-  [162, 54, 67, 10, 297, 284, 389, 454, 361, 397, 379, 400, 152, 176, 150, 172, 132, 234, 162],
-  [263, 387, 385, 362, 374, 263], [33, 160, 158, 133, 145, 33],
-  [300, 334, 336], [70, 105, 107], [61, 37, 0, 267, 291, 314, 17, 84, 61], [168, 1],
-];
 const faceEdges = facePaths.flatMap(path => path.slice(1).map((to, i) => ({from: path[i], to})));
 const contourPoints = new Set(facePaths.flat());
 
@@ -58,12 +54,14 @@ function initialSpeed(): number {
 
 @Component({
   selector: 'app-translate',
+  imports: [CameraComponent],
   templateUrl: './translate.html',
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
 })
 class TranslateComponent implements OnDestroy {
   readonly examples = ['Mắt tôi bị đau.', 'Tôi không biết.', 'Tôi không uống.', 'Cái nào là của bạn?', 'Bác sĩ', 'ông bà', 'cấp cứu'];
   readonly text = signal('');
+  readonly reverse = signal(false);
   readonly preview = signal<Preview | null>(null);
   readonly entries = signal<DictionaryEntry[]>([]);
   readonly selected = signal<DictionaryEntry | null>(null);
@@ -390,6 +388,12 @@ class TranslateComponent implements OnDestroy {
     this.text.set(text);
   }
 
+  swap() {
+    this.clearPreview();
+    this.dragging.set(false);
+    this.reverse.update(value => !value);
+  }
+
   reset() {
     this.edit('');
     this.input().nativeElement.focus();
@@ -498,7 +502,7 @@ class TranslateComponent implements OnDestroy {
     event.preventDefault();
     this.dragging.set(false);
     const file = event.dataTransfer?.files[0];
-    if (file) this.open(file);
+    if (file && !this.reverse()) this.open(file);
   }
 
   ngOnDestroy() {

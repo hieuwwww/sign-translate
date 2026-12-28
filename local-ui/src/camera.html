@@ -1,0 +1,66 @@
+@let state = phase();
+<div class="camera-input" role="region" aria-labelledby="camera-title">
+  <div class="camera-frame" [hidden]="state === 'off' || state === 'permission'">
+    <video #feed muted playsinline aria-label="Hình camera phản chiếu"></video>
+    <canvas #overlay width="0" aria-hidden="true"></canvas>
+  </div>
+  @if (state === 'off') {
+    <h3>Tra một từ bằng ký hiệu</h3>
+    <p>Đặt camera ngang tầm mắt, để mặt, vai và hai tay trong khung hình.</p>
+    <p class="hint">Hình ảnh được xử lý trong trình duyệt. Khi bấm Kết thúc, chỉ tọa độ vai, bàn tay, độ tin cậy và thời gian được gửi tới máy chủ cục bộ. Không dùng micro.</p>
+  }
+  <p role="status">
+    @switch (state) {
+      @case ('permission') { Hãy cho phép trình duyệt sử dụng camera. }
+      @case ('loading') { Đang tải mô hình nhận diện trên máy… }
+      @case ('signing') { <strong>Đang ghi động tác · Tối đa 8 giây</strong> }
+      @case ('searching') { Đang so với các mẫu ký hiệu… }
+      @case ('ready') { {{ tracking() }} }
+    }
+  </p>
+  <p role="alert" aria-atomic="true">{{ error() }}</p>
+  <div class="camera-controls">
+    @if (state === 'off') {
+      <button class="primary" type="button" (click)="start()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="13" height="14" rx="3"/><path d="m15 10 7-4v12l-7-4"/></svg>
+        Bật camera
+      </button>
+    } @else {
+      @if (state === 'ready') {
+        <button type="button" class="primary" (click)="begin()">Bắt đầu ký</button>
+      } @else if (state === 'signing') {
+        <button type="button" class="primary" (click)="finish()">Kết thúc</button>
+      }
+      <button type="button" (click)="stop()">Tắt camera</button>
+    }
+  </div>
+</div>
+<div class="camera-results" role="region" aria-labelledby="target">
+  <output aria-live="polite">
+    @if (chosen()) { Đã chọn: <strong>{{ chosen() }}</strong> }
+  </output>
+  @if (suggestions().length) {
+    <h3 aria-live="polite">{{ suggestions().length }} gợi ý thử nghiệm</h3>
+    @for (item of suggestions(); track item.id) {
+      <div class="suggestion">
+        <div><strong>{{ item.word }}</strong>
+          <p class="hint">{{ item.source }} · {{ item.id }} · {{ item.source === 'ViSign' ? 'Thái Nguyên' : item.region ? 'Miền Bắc' : 'Không ghi vùng' }}</p>
+        </div>
+        <div class="camera-controls">
+          <button type="button" (click)="sample.set(item)" [attr.aria-label]="'Xem mẫu ' + item.word">Xem mẫu</button>
+          <button type="button" (click)="chosen.set(item.word); sample.set(null)" [attr.aria-label]="'Chọn ' + item.word"
+            [attr.aria-pressed]="chosen() === item.word">Chọn</button>
+        </div>
+        @if (sample() === item) {
+          <video [src]="'/api/videos/' + item.video_id + '.mp4'" [attr.aria-label]="'Mẫu ' + item.word" controls muted autoplay playsinline
+            (error)="error.set('Không phát được mẫu này. Hãy kiểm tra kho video cục bộ.')"></video>
+        }
+      </div>
+    }
+    <button type="button" (click)="dismiss()">Bỏ qua</button>
+  } @else if (!chosen()) {
+    <h3>Cách tìm từ</h3>
+    <p>Bấm <strong>Bắt đầu ký</strong>, thực hiện một động tác rồi bấm <strong>Kết thúc</strong>.</p>
+    <p class="hint">Tối đa ba từ có chuyển động gần nhất sẽ hiện ở đây. Bạn có thể xem mẫu, chọn từ hoặc ký lại.</p>
+  }
+</div>

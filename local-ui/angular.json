@@ -14,7 +14,11 @@
             "index": "src/index.html",
             "browser": "src/main.ts",
             "tsConfig": "tsconfig.app.json",
-            "assets": ["src/assets"],
+            "assets": [
+              "src/assets",
+              {"input": "node_modules/@mediapipe/holistic", "glob": "*.{js,data,wasm,binarypb,tflite}",
+               "ignore": ["pose_landmark_heavy.tflite", "pose_landmark_full.tflite"], "output": "assets/holistic"}
+            ],
             "styles": ["src/theme/ionic-variables.scss", "src/translate.scss"],
             "outputHashing": "all",
             "optimization": {"fonts": false, "styles": {"inlineCritical": false}},

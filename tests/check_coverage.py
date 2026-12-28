@@ -33,10 +33,10 @@ def inventory(root):
     return sentences, labels, shared, clips, corpus[4202 - 1]
 
 
-def check(http, text, expected, paired=False):
+def check(http, text, expected, playback=None):
     headers = {'Content-Type': 'application/json'}
-    if paired:
-        headers['X-VSL-Playback'] = 'paired'
+    if playback:
+        headers['X-VSL-Playback'] = playback
     http.request('POST', '/api/translate', json.dumps({'text': text}), headers)
     with http.getresponse() as response:
         payload = response.read()
@@ -54,7 +54,7 @@ def check(http, text, expected, paired=False):
         result = Pose.read(payload)
         pose.validate(result)
         assert len(result.body) == meta['frames'] > 1 and result.body.fps == meta['fps'] == 30
-        if not paired or len(expected['labels']) > 1:
+        if not playback or len(expected['labels']) > 1:
             assert result.header.dimensions.width == result.header.dimensions.height
             assert 'video_id' not in meta
             return
@@ -85,7 +85,8 @@ def main():
         for text, expected in (labels | sentences | {blocked: None}).items():
             try:
                 check(http, text, expected)
-                check(http, text, expected, paired=True)
+                check(http, text, expected, 'paired')
+                check(http, text, expected, 'compose')
             except Exception as exc:
                 http.close()
                 failures.add(text)
@@ -95,7 +96,7 @@ def main():
 
     print(f'Pose: {len(clips - missing)}/94, nhãn có pose ưu tiên: '
           f'{sum((v["signer"], v["labels"][0]) not in missing for v in labels.values())}/84')
-    print(f'HTTP B2 và paired: {len(sentences.keys() - failures)}/158 câu, '
+    print(f'HTTP B2, paired và compose: {len(sentences.keys() - failures)}/158 câu, '
           f'{len(labels.keys() - shared - failures)}/81 nhãn riêng, '
            f'{len(shared - failures)}/3 trùng ưu tiên câu, dòng 4202: {"lỗi" if blocked in failures else "409 blocked"}')
     passed = [v for k, v in (labels | sentences).items() if k not in failures]
