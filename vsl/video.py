@@ -4,6 +4,7 @@ import json
 import math
 import os
 import subprocess
+from bisect import bisect_left
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
@@ -23,11 +24,13 @@ class VideoInfo:
     seconds: float
     frame_count: int | None
     timestamps: list[float]
+    width: int
+    height: int
 
 
 def probe(path: Path, *, decode: bool = False) -> VideoInfo:
     """Decode candidate samples; a fast-start MP4 header survives a truncated download."""
-    fields = 'stream=duration,nb_frames,time_base'
+    fields = 'stream=duration,nb_frames,time_base,width,height'
     if decode:
         fields += ':frame=best_effort_timestamp'
     result = subprocess.run([
@@ -60,7 +63,39 @@ def probe(path: Path, *, decode: bool = False) -> VideoInfo:
             if times and t < times[-1]:
                 raise ValueError('Mốc khung hình không theo thứ tự')
             times.append(t)
-    return VideoInfo(seconds, count, times)
+    return VideoInfo(seconds, count, times, stream['width'], stream['height'])
+
+
+def prepare_clip(source: Path, dest: Path, sign: list[float] | None) -> dict:
+    """Select by decoded presentation times, then produce one shared timeline."""
+    info = probe(source, decode=True)
+    times = info.timestamps
+    start, end = sign or (0, info.seconds)
+    if not 0 <= start < end <= info.seconds:
+        raise ValueError('Mốc ký ngoài video')
+    first, stop = bisect_left(times, start), bisect_left(times, end)
+    if stop - first < 2:
+        raise ValueError('Đoạn ký cần ít nhất hai khung hình')
+    step = info.seconds / len(times)
+    variable = any(abs(t - i * step) > min(0.001, step / 4) for i, t in enumerate(times))
+    filters = f'trim=start_frame={first}:end_frame={stop},setpts=PTS-STARTPTS'
+    if variable:
+        filters += ',fps=30'
+    filters += ',pad=ceil(iw/2)*2:ceil(ih/2)*2'
+    proc = subprocess.run([
+        'ffmpeg', '-nostdin', '-v', 'error', '-xerror', '-n', '-protocol_whitelist', 'file',
+        '-f', 'mov', '-i', str(source.resolve()), '-map', '0:v:0', '-vf', filters, '-vsync', '0',
+        '-an', '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1', '-c:v', 'libx264',
+        '-threads', '4', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p',
+        '-movflags', '+faststart', str(dest)], capture_output=True, timeout=300)
+    if proc.returncode:
+        raise ValueError('Không thể chuẩn hóa đoạn ký: ' + proc.stderr.decode(errors='replace')[-300:])
+    actual = probe(dest)
+    expected = (times[stop] if stop < len(times) else info.seconds) - times[first]
+    if (not variable and actual.frame_count != stop - first) or abs(actual.seconds - expected) > (
+            1/30 if variable else step) + 1e-5:
+        raise ValueError('Thời lượng hoặc số khung video sau khi cắt không khớp')
+    return dict(frame_range=[first, stop], resampled=variable)
 
 
 def duration(path: Path) -> float:

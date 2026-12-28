@@ -26,7 +26,7 @@
 
 ---
 
-### T1: Nhập theo lô và đối chiếu thời gian
+### Task 1: Nhập theo lô và đối chiếu thời gian
 
 **Files:** tạo `vsl/pairs.py`, `tests/test_pairs.py`; sửa `vsl/__main__.py` (arguments, run), `vsl/video.py` (kiểm mốc và chuẩn hóa MP4), `DOCKER.md`.
 
@@ -38,7 +38,7 @@
 - [ ] **4.** Chạy lại T1 và `.venv/bin/python -m unittest tests.test_news tests.test_cli` phải xanh. Chạy CLI hai lần trong thư mục tạm trên một clip ViSign có ghi nguồn thật: kiểm trích rồi dùng lại, báo thiếu mặt, không thêm mẫu chính thức.
 - [ ] **5.** `git commit -m 'feat: prepare and review full video-pose pairs offline'` sau khi stage đúng các tệp T1.
 
-### T2: Tra phiên bản cặp qua API
+### Task 2: Tra phiên bản cặp qua API
 
 **Files:** sửa `vsl/api.py`, `vsl/lexicon.py`, `tests/check_coverage.py`; tạo `tests/test_paired_api.py`.
 
@@ -50,7 +50,7 @@
 - [ ] **4.** `.venv/bin/python -m unittest tests.test_api tests.test_paired_api` xanh; `docker compose build vsl`, `docker compose up -d --wait api frontend`, `.venv/bin/python -m tests.check_coverage` đạt 239/239 và 409 dòng 4202 với cả hai giao kèo.
 - [ ] **5.** `git commit -m 'feat: serve verified paired playback without changing legacy translation'` sau khi stage đúng các tệp T2.
 
-### T3: Chuyển cách xem, nạp nền và nghỉ giữa các vòng
+### Task 3: Chuyển cách xem, nạp nền và nghỉ giữa các vòng
 
 **Files:** sửa `local-ui/src/main.ts`, `local-ui/src/translate.html`, `local-ui/src/translate.scss`, `tests/local-ui.cjs`, `README.md`, `DOCKER.md`.
 
@@ -62,7 +62,7 @@
 - [ ] **4.** `docker compose up -d --build --wait frontend` rồi chạy lại Chromium T3 xanh. Kiểm trực quan máy tính và 320 px. Chạy `.venv/bin/python -m unittest discover`, `docker compose config --quiet`, `git diff --check 6598d16`, đối chiếu hướng dẫn web.
 - [ ] **5.** `git commit -m 'feat: preload matching video and pause between signing loops'` sau khi stage đúng các tệp T3.
 
-### T4: Nghiên cứu sau trình phát
+### Task 4: Nghiên cứu sau trình phát
 
 **Files:** tạo `docs/research/vsl-webcam-signwriting.md` và liên kết trong `README.md`.
 

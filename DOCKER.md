@@ -69,6 +69,20 @@ curl --fail -sS -H 'Content-Type: application/json' \
 
 `POST /api/dictionary` trả `200` với `source: "QIPEDC"` và `entries` (ở đây có `D0151B`, `region: "B"`). `region: null` là không ghi vùng. Danh sách rỗng nghĩa là không khớp nguyên mục; `422` là sai đầu vào, `503` là chưa có danh mục hợp lệ. Giao diện chỉ tra thêm khi `/api/translate` trả `404 not_found` hoặc phát được pose một nhãn (`kind: "label"`). Lỗi QIPEDC không chặn pose. Câu đã khớp, câu bị chặn hay lỗi dịch vụ không chuyển sang nguồn khác.
 
+### Nhập video đóng góp và duyệt từng cặp
+
+Đặt MP4 có **một người ký** trong `.vsl/local/`, cắt sẵn khung hình nếu có người dẫn. Lập bảng UTF-8 `.vsl/local/samples.csv` cho **toàn bộ** kho đóng góp, ví dụ:
+
+```csv
+id,source,permission,rights_ref,region,signer,text,file,sign_start,sign_end,review,reviewer,review_key
+tn-01,Nguồn thử nghiệm,pending,,Thái Nguyên,P01,Xin chào.,video/clip.mp4,1.4,3.0,pending,,
+```
+
+1. Điền `permission=allowed` và `rights_ref` khi có quyền xử lý và phát nội bộ; dùng `id` duy nhất, đường dẫn tương đối từ CSV. Mốc ký tính bằng giây từ khung đầu, lấy `[sign_start,sign_end)`. Để trống cả hai nếu lấy toàn clip. Có thể thêm `speech_start,speech_end` để ghi mốc lời. Dòng mẫu chưa có quyền nên sẽ bị loại.
+2. Chạy một lần nhập tại một thời điểm: `docker compose run --rm vsl prepare-pairs --source .vsl/local/samples.csv`. Hoặc `.venv/bin/python -m vsl prepare-pairs --source .vsl/local/samples.csv` trên máy. Công cụ xuất MP4 H.264 không tiếng, đưa video có nhịp khung biến thiên về 30 fps và trích pose **từ MP4 sẽ phát**. Xem `items`, `issues`, `pending` và tỷ lệ khung có mặt, tay trái, tay phải, ít nhất một tay trong `coverage`.
+3. Mở `.vsl/pairs/<video_sha256>.mp4` và `.vsl/pairs/<pose_sha256>.pose` theo báo cáo. Sau khi đối chiếu nghĩa, vùng, người ký, nét mặt và chuyển động, người duyệt điền `review=approved`, `reviewer` và chép `review_key` của chính cặp đã xem. Chạy lại lệnh; cặp không đổi được tính vào `reused`. Đổi nội dung, người ký, chữ hoặc mốc thì cần duyệt lại. Chỉ mẫu Thái Nguyên đã duyệt có phát hiện mặt mới vào `ready`. Không ghi đè nguồn, không đưa dữ liệu thử vào bảng chính.
+4. Chạy `docker compose restart api` để nạp lại sau khi kiểm tra báo cáo. Lệnh **thay** danh mục, không cộng dồn: những dòng lỗi trả mã 2 và bị loại, dòng hợp lệ vẫn được ghi. Bảng sai cấu trúc hoặc bị gián đoạn trước lúc thay `index.json` thì bản cũ còn hiệu lực. Khi rút quyền, `docker compose stop api` trước, bỏ dòng khỏi bảng, nhập lại và xác nhận đã loại rồi `docker compose up -d --wait api frontend`. Tệp cũ ngoài danh mục không được phục vụ; tự quản lý thời hạn lưu trên máy.
+
 ## 3. Xuất tệp riêng và đối chiếu video
 
 Nếu cần tệp có JSON truy nguyên, CLI B1 vẫn dùng MP4 và chỉ mục ZIP từ `prepare`. Chọn tên khác nếu đã có tệp đầu ra hoặc JSON cùng tên.
