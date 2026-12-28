@@ -9,18 +9,30 @@ from pathlib import Path
 from subprocess import TimeoutExpired
 from tempfile import TemporaryDirectory
 from threading import BoundedSemaphore
+from typing import Annotated
 
+import numpy as np
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import assets, catalog, compose, lexicon, pairs, pose, qipedc, qmedia, video
+from . import assets, catalog, compose, lexicon, motion, pairs, pose, qipedc, qmedia, video
 
 
 class Translation(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     text: str = Field(min_length=1, max_length=500)
+
+
+Point = Annotated[list[float], Field(min_length=3, max_length=3)]
+Frame = Annotated[list[Point], Field(min_length=44, max_length=44)]
+
+
+class Gesture(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True, allow_inf_nan=False)
+    frames: list[Frame] = Field(min_length=5, max_length=180)
+    times: list[float] = Field(min_length=5, max_length=180)
 
 
 def error(status: int, code: str, message: str) -> JSONResponse:
@@ -174,6 +186,7 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
     index = lexicon.load(root)
     singles = visign_clips(root, index)
     media = dictionary_clips(root, entries or {}) if rows else {}
+    candidates, values = motion.load(root, singles if rows else {}, media, entries or {})
     try:
         contributions, videos = contributed_clips(root, rows)
     except (OSError, ValueError, KeyError, TypeError):
@@ -194,7 +207,23 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def invalid_input(request: Request, exc: RequestValidationError):
+        if request.url.path.rstrip('/') == '/api/suggest':
+            return error(422, 'invalid_gesture', 'Đoạn ký không hợp lệ. Hãy thử lại một từ.')
         return error(422, 'invalid_text', 'Hãy nhập một từ hoặc câu tiếng Việt, tối đa 500 ký tự.')
+
+    @app.post('/api/suggest')
+    def suggest(body: Gesture) -> Response:
+        if not candidates:
+            return error(503, 'unavailable', 'Chưa có kho so mẫu. Hãy chạy prepare-motion và khởi động lại API.')
+        if not 0.2 <= body.times[-1] - body.times[0] <= 8:
+            return error(422, 'invalid_gesture', 'Hãy ký một từ trong khoảng 0,2 đến 8 giây.')
+        with workers:
+            try:
+                query = motion.features(np.asarray(body.frames), np.asarray(body.times))
+            except ValueError as exc:
+                return error(422, 'invalid_gesture', str(exc))
+            suggestions = motion.suggest(query, candidates, values)
+        return JSONResponse({'suggestions': suggestions}, headers={'Cache-Control': 'no-store'})
 
     @app.post('/api/dictionary')
     @app.post('/api/dictionary/')

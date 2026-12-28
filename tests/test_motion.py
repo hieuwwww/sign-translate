@@ -1,0 +1,94 @@
+import shutil
+from unittest.mock import patch
+
+import numpy as np
+from fastapi.testclient import TestClient
+
+from tests.test_api import sentences
+from tests.test_pairs import PairCase
+from vsl import api, assets, motion, qipedc, qmedia
+
+
+def signing():
+    frames = np.zeros((30, 44, 3))
+    frames[:, 0] = [400, 180, 1]
+    frames[:, 1] = [240, 180, 1]
+    frames[:, 23:, 0] = np.linspace(260, 360, 30)[:, None]
+    frames[:, 23:, 1] = 200 - np.arange(21) * 3
+    frames[:, 23:, 2] = 1
+    return frames, np.arange(30) / 30
+
+
+class MotionTests(PairCase):
+    def test_invariance(self):
+        frames, times = signing()
+        expected = motion.features(frames, times)
+        frames[:, :, :2] = frames[:, :, :2] * 2.1 + [43, -80]
+        np.testing.assert_allclose(expected, motion.features(frames, times * 1.7 + 5), atol=1e-5)
+        # Missing hands may have arbitrary coordinates, never treat them as measurements.
+        frames[:, 2:23, :2] = 100
+        np.testing.assert_allclose(expected, motion.features(frames, times), atol=1e-5)
+
+    def test_missing_hands(self):
+        frames, times = signing()
+        with self.assertRaises(ValueError):
+            motion.features(np.repeat(frames[:1], 30, axis=0), times)
+        with self.assertRaises(ValueError):
+            motion.features(frames, times[::-1])
+        frames[:, 23:, 2] = 0
+        with self.assertRaises(ValueError):
+            motion.features(frames, times)
+
+    def test_partial_tracking_at_lower_frame_rate(self):
+        # A raised hand briefly obscured near the mouth. Dropping alternate
+        # frames loses the final lowering motion and shifts the last visible peak.
+        f, t = signing()
+        f, t = f[:23], t[:23]
+        f[:, 23:, 0] = 320 + 160 * np.interp(np.arange(23), [0, 6, 11, 16, 19, 22], [-.49, -.54, -.27, -.17, -.02, -.03])[:, None]
+        f[:, 23:, 1] += 160 * np.interp(np.arange(23), [0, 6, 11, 16, 19, 22], [.84, .16, -.64, -.84, -.21, -.20])[:, None] - 20
+        f[11:19, 23:, 1] += np.arange(21) * 9
+        f[19:, 23:, 1] -= np.arange(21) * 4
+        f[[7, 8, 9, 10, 12, 13, 15, 18, 20, 22], 23:, 2] = 0
+        index = motion.features(f, t)[None]
+        result = motion.suggest(motion.features(f[::2], t[::2]), [{'word': 'uống'}], index)
+        self.assertEqual(result, [{'word': 'uống'}])
+
+    def test_suggestions(self):
+        entries = qipedc._index([('D0151B', 'ông bà', '', 'Danh từ', 0), ('D0151', 'ông bà', '', 'Danh từ', 0),
+                                 ('W04056B', 'tôi yêu bạn', '', 'Động từ', 0), ('D0370', 'mệt không?', '', 'Câu hỏi', 0)])
+        self.enterContext(patch.object(qipedc, 'load', return_value=entries))
+        self.enterContext(patch.object(assets, 'sentences', return_value=sentences()))
+        frames, times = signing()
+        original = self.extract.side_effect
+
+        def detector(mp4, dest):
+            item = original(mp4, dest)
+            for source, target in [(0, 11), (1, 12), *zip(range(2, 44), range(501, 543))]:
+                item.body.data[:, 0, target, :2] = frames[:, source, :2]
+                item.body.confidence[:, 0, target] = frames[:, source, 2]
+            with dest.open('wb') as out:
+                item.write(out)
+            return item
+
+        self.extract.side_effect = detector
+        with patch.object(qmedia, '_download', side_effect=lambda url, dest: shutil.copyfile(self.clip, dest)):
+            self.assertEqual(qmedia.prepare(self.root, 'local', [])['ready'], 4)
+        self.assertEqual(motion.prepare(self.root)['usable'], 2)
+        client = self.enterContext(TestClient(api.create_app(self.root)))
+
+        def post(points, t=times):
+            return client.post('/api/suggest', json={'frames': points.tolist(), 'times': t.tolist()})
+
+        results = post(frames, times * 0.8).json()['suggestions']
+        self.assertEqual([r['word'] for r in results], ['ông bà'])
+        self.assertEqual(results[0]['id'], 'D0151B')
+        self.assertEqual(client.get('/api/videos/' + results[0]['video_id'] + '.mp4').status_code, 200)
+        self.assertEqual(post(frames[:, :-1]).status_code, 422)
+        self.assertEqual(post(frames, times * 30).status_code, 422)
+        self.assertEqual(post(frames[:1]).status_code, 422)
+        frames[:, 23:, 0] += 320
+        self.assertEqual(post(frames).json()['suggestions'], [])
+        for code in ['D0151', 'D0151B']:
+            (self.root / qmedia.MEDIA / f'{code}.exclude').touch()
+        empty = self.enterContext(TestClient(api.create_app(self.root)))
+        self.assertEqual(empty.post('/api/suggest', json={'frames': frames.tolist(), 'times': times.tolist()}).status_code, 503)

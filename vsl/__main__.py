@@ -27,12 +27,13 @@ def arguments():
     media.add_argument('--refresh', action='store_true', help='Tải và trích lại kể cả cặp còn đúng')
     media.add_argument('--jobs', type=int, default=1, choices=range(1, 5))
     prepare_poses = commands.add_parser('prepare-poses', help='Trích và kiểm tra từ điển pose cục bộ')
+    motion = commands.add_parser('prepare-motion', help='Lập chỉ mục gợi ý từ qua webcam')
     pairs = commands.add_parser('prepare-pairs', help='Nhập bảng MP4 và trích pose toàn đoạn')
     pairs.add_argument('--source', required=True, type=Path, help='Bảng CSV đầy đủ các bản quay')
     review = commands.add_parser('review', help='Xuất hàng đợi duyệt và ưu tiên xin mẫu')
     lookup = commands.add_parser('lookup', help='Tra nguyên câu tiếng Việt')
     pose = commands.add_parser('pose', help='Xuất khung xương từ các clip ký hiệu rời')
-    for command in (prepare, dictionary, media, prepare_poses, pairs, review, lookup, pose):
+    for command in (prepare, dictionary, media, prepare_poses, motion, pairs, review, lookup, pose):
         command.add_argument('--data', type=Path, default=Path('.vsl'), help='Thư mục bộ đệm')
     for command in (review, lookup):
         command.add_argument('--news', type=Path, help='Bảng CSV chứa mẫu ký liền cục bộ')
@@ -60,6 +61,12 @@ def _candidates(root: Path, table: Path | None, text: str | None) -> list[catalo
 
 def run(args) -> int:
     root = args.data
+    if args.command == 'prepare-motion':
+        from . import motion
+        report = motion.prepare(root)
+        emit(report)
+        return 0 if report['usable'] else 2
+
     if args.command == 'prepare-qipedc':
         emit(qipedc.prepare(root, args.source))
         return 0

@@ -1,0 +1,152 @@
+"""Small, local nearest-example index. Never persist a webcam query."""
+
+import zipfile
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+
+from . import catalog, compose, lexicon, pose, qipedc, qmedia
+
+INDEX = 'motion.npz'
+STEPS = 24
+SHAPE = (STEPS, 2, 23)  # presence, wrist xy, 10 finger joints relative to wrist
+JOINTS = [2, 4, 6, 8, 10, 12, 14, 16, 18, 20]
+MAX_DISTANCE = 0.42  # in shoulder-width units; not a calibrated probability
+WORD_CLASSES = {'danh từ', 'động từ', 'tính từ', 'đại từ', 'trạng từ', 'phụ từ', 'giới từ',
+                'liên từ', 'kết từ', 'số từ', 'cảm từ', 'từ để hỏi', 'danh từ/động từ', 'danh từ/ động từ'}
+
+
+def eligible(entry: dict) -> bool:
+    return (compose.phrase(entry) and len(qipedc.key(entry['word']).split()) <= 2 and
+            not any(c in entry['word'] for c in '.,') and entry['tl'].strip().casefold() in WORD_CLASSES)
+
+
+def observations(item) -> tuple[np.ndarray, np.ndarray]:
+    body = item.body
+    indices = [11, 12, *range(501, 543)]
+    xy = np.ma.getdata(body.data)[:, 0, indices, :2]
+    conf = body.confidence[:, 0, indices, None]
+    return np.concatenate([xy, conf], axis=-1), np.arange(len(body)) / body.fps
+
+
+def features(frames: np.ndarray, times: np.ndarray) -> np.ndarray:
+    """Input is pixel-space left/right shoulders, left hand, right hand. Times in seconds."""
+    if (frames.shape != (len(times), 44, 3) or len(times) < 5 or not np.isfinite(frames).all() or
+            not np.isfinite(times).all() or not (np.diff(times) > 0).all() or
+            (np.abs(frames[:, :, :2]) > 100000).any() or (frames[:, :, 2] < 0).any() or
+            (frames[:, :, 2] > 1).any()):
+        raise ValueError('Dữ liệu điểm hoặc thời gian không hợp lệ.')
+    present = frames[:, :, 2] >= 0.4
+    shoulders = present[:, :2].all(axis=1)
+    if shoulders.sum() < max(5, len(times) * 0.5):
+        raise ValueError('Hãy để cả hai vai trong khung hình và thử lại.')
+    anchor = frames[shoulders, :2, :2]
+    scale = np.median(np.linalg.norm(anchor[:, 0] - anchor[:, 1], axis=-1))
+    if scale < 1:
+        raise ValueError('Không xác định được vị trí hai vai.')
+    xy = (frames[:, 2:, :2] - np.median(anchor.mean(axis=1), axis=0)) / scale
+    hands = xy.reshape(-1, 2, 21, 2)
+    wrist = hands[:, :, 0]
+    # A lowered hand often disappears below the webcam. Exclude idle detections
+    # consistently in both the query and the dictionary, including long lead-ins.
+    valid = present[:, 2:].reshape(-1, 2, 21).all(axis=2) & shoulders[:, None] & (wrist[:, :, 1] < 0.9)
+    valid[:, valid.sum(axis=0) < 4] = False
+    active = np.flatnonzero(valid.any(axis=1))
+    if len(active) < 5:
+        raise ValueError('Chưa thấy rõ bàn tay. Hãy đưa tay vào khung và ký lại.')
+    fingers = hands[:, :, JOINTS] - wrist[:, :, None]
+    samples = np.concatenate((wrist, fingers.reshape(len(times), 2, -1)), axis=2)
+    target = np.linspace(times[active[0]], times[active[-1]], STEPS)
+    result = np.zeros(SHAPE, dtype=np.float32)
+    moving = False
+    for hand in range(2):
+        seen = valid[:, hand]
+        if not seen.any():
+            continue
+        data = samples[seen, hand]
+        span = np.percentile(data, 90, axis=0) - np.percentile(data, 10, axis=0)
+        moving |= np.linalg.norm(span[:2]) > 0.09 or np.mean(span[2:]) > 0.05
+        # Interpolate coordinates only between measurements. Never score a
+        # long tracking gap or a missing hand as a stationary hand at (0, 0).
+        result[:, hand, 0] = np.interp(target, times, seen.astype(float)) >= 0.5
+        for j, column in enumerate(data.T, 1):
+            result[:, hand, j] = np.interp(target, times[seen], column)
+    if not moving or result[:, :, 0].sum() < 4:
+        raise ValueError('Chưa thấy đủ chuyển động. Hãy ký trọn một từ rồi kết thúc.')
+    return result
+
+
+def prepare(root: Path) -> dict:
+    index = lexicon.load(root)
+    try:
+        entries = qipedc.load(root)
+    except FileNotFoundError:
+        entries = {}
+    media = qmedia.load(root, entries)
+    references = [(f'{s}:{label}', lexicon._path(root, s, label), digest) for (s, label), digest in index.items()]
+    references += [(code, root / qmedia.MEDIA / f'{code}.pose', r['pose_sha256'])
+                   for code, r in media.items() if eligible(r['entry'])]
+    keys, values, skipped = [], [], []
+    for name, path, digest in references:
+        try:
+            item = pose.decode(lexicon.checked_bytes(path, digest))
+            values.append(features(*observations(item)))
+            keys.append((name, digest))
+        except (OSError, ValueError) as exc:
+            skipped.append(dict(id=name, reason=str(exc)))
+    with TemporaryDirectory(dir=root) as tmp:
+        file = Path(tmp) / INDEX
+        np.savez_compressed(file, version=1, keys=np.asarray(keys, dtype=str).reshape(-1, 2),
+                            values=np.asarray(values, dtype=np.float32).reshape(-1, *SHAPE))
+        file.replace(root / INDEX)
+    return dict(usable=len(keys), eligible=len(references), qipedc_ready=len(media), skipped=skipped)
+
+
+def load(root: Path, singles: dict, media: dict, entries: dict) -> tuple[list, np.ndarray]:
+    """Bind compact features to the current approved recording, never to free-form text."""
+    candidates = {}
+    for (signer, label), clip in singles.items():
+        name = f'{signer}:{label}'
+        candidates[name, clip.pose_digest] = dict(id=name, word=label.replace('_', ' ').lower(),
+                                                 region=catalog.REGION, source='ViSign', video_id=clip.id)
+    for group in entries.values():
+        for entry in group:
+            code = entry['id']
+            if code in media and eligible(entry):
+                clip = media[code]
+                candidates[code, clip.pose_digest] = dict(id=code, word=entry['word'], region=entry['region'],
+                                                         source='QIPEDC', video_id=clip.id)
+    try:
+        with np.load(root / INDEX, allow_pickle=False) as cache:
+            keys, values = cache['keys'], cache['values']
+            if (int(cache['version']) != 1 or keys.shape != (len(values), 2) or
+                    values.shape[1:] != SHAPE or values.dtype != np.float32 or not np.isfinite(values).all()):
+                raise ValueError('Sai chỉ mục chuyển động')
+            valid = [i for i, pair in enumerate(keys) if tuple(pair) in candidates]
+            return [candidates[tuple(keys[i])] for i in valid], values[valid]
+    except (OSError, ValueError, KeyError, EOFError, TypeError, zipfile.BadZipFile):
+        return [], np.empty((0, *SHAPE))
+
+
+def suggest(query: np.ndarray, candidates: list, values: np.ndarray) -> list[dict]:
+    # Compare normalised trajectories over time. Weight wrist position and
+    # hand orientation separately; penalise one-sided measurements explicitly.
+    common = (values[..., 0] > 0) & (query[..., 0] > 0)
+    union = (values[..., 0] > 0) | (query[..., 0] > 0)
+    delta = values[..., 1:] - query[..., 1:]
+    wrist = np.linalg.norm(delta[..., :2], axis=-1)
+    fingers = np.sqrt(np.mean(delta[..., 2:] ** 2, axis=-1))
+    # Detections immediately after an occlusion can flip the estimated palm
+    # orientation. Bound a single bad observation, still above the rejection
+    # threshold, so it cannot outweigh an entire matched trajectory.
+    cost = np.where(common, np.minimum(wrist + 1.5 * fingers, 0.65), 0.55 * union)
+    distances = cost.sum(axis=(1, 2)) / np.maximum(1, union.sum(axis=(1, 2)))
+    result = {}
+    for i in np.argsort(distances, kind='stable'):
+        if distances[i] > MAX_DISTANCE or len(result) >= 3:
+            break
+        if common[i].sum() >= 5:
+            row = candidates[i]
+            result.setdefault(qipedc.key(row['word']), row)
+    return list(result.values())
