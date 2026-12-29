@@ -78,6 +78,10 @@ def _patterns(words: list[_Word], root: _Word, question: bool) -> tuple[str, lis
 
 def _predicate(words: list[_Word], root: _Word, question: bool) -> tuple[str, list[_Word]] | None:
     left, right = words[:root.index-1], words[root.index:]
+    # VnCoreNLP can tag a whole interrogative as a nominal object. These
+    # adjuncts have no supported rewrite, even when the final “?” is absent.
+    if any(w.key in {'lúc nào', 'thế nào', 'bao lâu'} for w in words):
+        return None
     asked = [w for w in words if w.key in WH]
     negatives = [w for w in words if w.key in NEGATIONS]
     if len(asked) != int(question) or len(negatives) > 1 or (question and negatives):
@@ -88,7 +92,8 @@ def _predicate(words: list[_Word], root: _Word, question: bool) -> tuple[str, li
                 or neg.key not in {'không', 'chưa', 'chẳng'} or root.key == 'có'):
             return None
         left.pop()
-    if (left and left[-1].key in {'đã', 'đang', 'sẽ', 'vừa'} and left[-1].pos == 'R'
+    # “Vừa” carries recency: all 30 usable parallel rows with this marker retain it.
+    if (left and left[-1].key in {'đã', 'đang', 'sẽ'} and left[-1].pos == 'R'
             and left[-1].head == root.index and left[-1].rel == 'adv'):
         left.pop()
 
@@ -109,6 +114,11 @@ def _predicate(words: list[_Word], root: _Word, question: bool) -> tuple[str, li
     if (root.key == 'biết' and len(right) == 1 and right[0].pos == 'V'
             and right[0].rel == 'vmod' and right[0].head == root.index):
         verbs.append(right.pop())
+    # In “biết bạn vui”, the parser can attach a second predicate as a
+    # modifier of “bạn”. A count or classifier-led object is less ambiguous.
+    if (root.key in {'biết', 'nghĩ', 'thấy', 'nghe', 'nói'} and right
+            and right[0].pos in {'N', 'Np', 'P'} and any(w.pos == 'A' for w in right[1:])):
+        return None
     obj = _noun(right, root.index, 'dob') if right else []
     if obj is None:
         return None

@@ -25,6 +25,11 @@ class SyntaxCandidates(unittest.TestCase):
 
 
 class ParserTests(unittest.TestCase):
+    def test_unreadable_model_directory_disables_only_the_parser(self):
+        with patch.object(Path, 'resolve', side_effect=PermissionError('no access')), \
+                self.assertLogs('vsl.vncorenlp', 'WARNING'):
+            self.assertIsNone(vncorenlp.load(Path('offline')))
+
     @unittest.skipUnless(Path('.vsl/vncorenlp/VnCoreNLP-1.2.jar').exists(), 'Cần prepare-grammar để thử JVM')
     def test_java_loader_failure_allows_startup_without_model(self):
         import jpype

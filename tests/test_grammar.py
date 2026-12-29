@@ -11,6 +11,38 @@ def parse(tags):
 
 
 class GrammarTests(unittest.TestCase):
+    def test_adjectival_clause_after_reporting_verb_is_not_a_simple_object(self):
+        for tags in (
+            'Tôi/P/2/sub biết/V/0/root bạn/N/2/dob vui/A/3/nmod',
+            'Tôi/P/3/sub không/R/3/adv biết/V/0/root bạn/N/3/dob lạnh/A/4/nmod',
+            'Tôi/P/2/sub nghĩ/V/0/root bạn/N/2/dob vui/A/3/nmod',
+            'Tôi/P/2/sub nghe/V/0/root bạn/N/2/dob mệt/A/3/nmod',
+            'Tôi/P/2/sub nói/V/0/root bạn/N/2/dob đẹp/A/3/nmod',
+        ):
+            with self.subTest(tags=tags):
+                self.check(tags, ' '.join(w.text for w in parse(tags)), 'literal')
+        self.check('Tôi/P/2/sub biết/V/0/root quả/Nc/2/dob táo/N/3/nmod xanh/A/3/nmod',
+                   'Tôi quả táo xanh biết', 'object')
+        self.check('Bạn/N/2/sub biết/V/0/root một/M/4/det người/N/2/dob tốt/A/4/nmod',
+                   'Bạn người tốt một biết', 'object')
+
+    def test_time_and_manner_questions_are_not_declarative_objects(self):
+        for tags in (
+            'Bạn/N/2/sub đi/V/0/root lúc_nào/P/2/dob',
+            'Bạn/N/2/sub mua/V/0/root sách/N/2/dob lúc_nào/P/3/det',
+            'Bạn/N/3/sub không/R/3/adv đi/V/0/root lúc_nào/P/3/dob',
+            'Bạn/N/2/sub học/V/0/root bao_lâu/P/2/dob',
+            'Bạn/N/2/sub làm/V/0/root thế_nào/P/2/dob',
+        ):
+            original = ' '.join(word.text for word in parse(tags))
+            for punctuation in ('', '?'):
+                with self.subTest(text=original + punctuation):
+                    self.check(tags, original, 'literal', punctuation)
+
+    def test_recent_action_is_not_reduced_to_an_unmarked_action(self):
+        self.check('Tôi/P/3/sub vừa/R/3/adv uống/V/0/root nước/N/3/dob', 'Tôi vừa uống nước', 'literal')
+        self.check('Bạn/N/3/sub vừa/R/3/adv nói/V/0/root gì/P/3/dob', 'Bạn vừa nói gì', 'literal', '?')
+
     def test_question_preserves_a_measure_even_if_tagged_as_classifier(self):
         self.check('Tôi/P/2/sub uống/V/0/root mấy/L/4/det ly/Nc/2/dob sữa/N/4/nmod',
                    'Tôi ly sữa uống mấy', 'question', '?')

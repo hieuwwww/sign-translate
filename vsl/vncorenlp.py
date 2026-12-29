@@ -101,10 +101,10 @@ def decode(text: str, output: str) -> list[Token]:
 
 
 def load(root: Path) -> Analyze | None:
-    folder = (root / 'vncorenlp').resolve()
-    if not (folder / JAR).exists():
-        return None
     try:
+        folder = (root / 'vncorenlp').resolve()
+        if not (folder / JAR).exists():
+            return None
         if not all(_valid(folder/name, digest) for name, digest in MODELS.items()):
             raise ValueError('Hãy chạy lại prepare-grammar')
         import jdk4py

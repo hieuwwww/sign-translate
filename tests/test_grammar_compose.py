@@ -63,8 +63,33 @@ class SignOrderTests(unittest.TestCase):
         self.assertEqual(result['rule'], 'literal')
         self.assertEqual([p['label'] for p in result['parts']], ['TÔI', 'KHÔNG', 'UỐNG'])
 
+    def test_missing_recency_marker_prevents_playing_a_different_sentence(self):
+        result = self.resolve('Tôi/P/3/sub vừa/R/3/adv uống/V/0/root nước/N/3/dob')
+        self.assertEqual((result['missing'], result['parts']), (['vừa'], []))
+
 
 class PlaybackTest(unittest.TestCase):
+    def test_api_still_plays_b5_negation_when_model_access_is_denied(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        prepare_clips(root, {('S010', label): sample(x) for label, x in
+                             [('TÔI', 100), ('KHÔNG', 150), ('UỐNG', 200)]})
+        stat = Path.stat
+
+        def deny_jar(path, *args, **kwargs):
+            if path.name == vncorenlp.JAR:
+                raise PermissionError('no access')
+            return stat(path, *args, **kwargs)
+
+        with patch.object(assets, 'sentences', return_value=sentences()), patch.object(qipedc, 'load', return_value={}), \
+                patch.object(Path, 'stat', deny_jar), self.assertLogs('vsl.vncorenlp', 'WARNING'):
+            app = api.create_app(root)
+        with TestClient(app) as client:
+            response = client.post('/api/translate', json={'text': 'Tôi không uống'},
+                                   headers={'X-VSL-Playback': 'compose'})
+            self.assertEqual(response.status_code, 200)
+            meta = json.loads(response.headers['X-VSL-Metadata'])
+            self.assertEqual((meta['rule'], meta['labels']), ('negative', ['TÔI', 'UỐNG', 'KHÔNG']))
+
     def test_api_loads_parser_once_and_reorders_pose_bytes_after_exact_lookup(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         markers = {'TÔI': 100, 'KHÔNG': 150, 'UỐNG': 200, 'NƯỚC': 250, 'BIẾT': 300}
