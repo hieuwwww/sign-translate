@@ -32,7 +32,7 @@ def observations(item) -> tuple[np.ndarray, np.ndarray]:
     return np.concatenate([xy, conf], axis=-1), np.arange(len(body)) / body.fps
 
 
-def features(frames: np.ndarray, times: np.ndarray) -> np.ndarray:
+def features(frames: np.ndarray, times: np.ndarray, *, sequence: bool = False) -> np.ndarray:
     """Input is pixel-space left/right shoulders, left hand, right hand. Times in seconds."""
     if (frames.shape != (len(times), 44, 3) or len(times) < 5 or not np.isfinite(frames).all() or
             not np.isfinite(times).all() or not (np.diff(times) > 0).all() or
@@ -61,8 +61,17 @@ def features(frames: np.ndarray, times: np.ndarray) -> np.ndarray:
         raise ValueError('Chưa thấy rõ bàn tay. Hãy đưa tay vào khung và ký lại.')
     fingers = hands[:, :, JOINTS] - wrist[:, :, None]
     samples = np.concatenate((wrist, fingers.reshape(len(times), 2, -1)), axis=2)
-    target = np.linspace(times[active[0]], times[active[-1]], STEPS)
-    result = np.zeros(SHAPE, dtype=np.float32)
+    if sequence:
+        # Compress pauses between signs, without interpolating an entire sign
+        # from sparse measurements or treating a lost hand as a zero vector.
+        if len(active) < 8:
+            raise ValueError('Chưa thấy đủ bàn tay để nhận cả câu. Hãy ký chậm hơn.')
+        samples, valid = samples[active], valid[active]
+        times = np.r_[0, np.cumsum(np.minimum(np.diff(times[active]), .15))]
+        active = np.arange(len(times))
+    steps = min(96, len(active)) if sequence else STEPS
+    target = np.linspace(times[active[0]], times[active[-1]], steps)
+    result = np.zeros((steps, *SHAPE[1:]), dtype=np.float32)
     moving = False
     for hand in range(2):
         seen = valid[:, hand]
@@ -77,7 +86,8 @@ def features(frames: np.ndarray, times: np.ndarray) -> np.ndarray:
         for j, column in enumerate(data.T, 1):
             result[:, hand, j] = np.interp(target, times[seen], column)
     if not moving or result[:, :, 0].sum() < 4:
-        raise ValueError('Chưa thấy đủ chuyển động. Hãy ký trọn một từ rồi kết thúc.')
+        raise ValueError('Chưa thấy đủ chuyển động. Hãy ký trọn một câu rồi kết thúc.' if sequence else
+                         'Chưa thấy đủ chuyển động. Hãy ký trọn một từ rồi kết thúc.')
     return result
 
 
@@ -133,7 +143,7 @@ def load(root: Path, singles: dict, media: dict, entries: dict) -> tuple[list, n
         return [], np.empty((0, *SHAPE))
 
 
-def suggest(query: np.ndarray, candidates: list, values: np.ndarray) -> list[dict]:
+def costs(query: np.ndarray, values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     # Compare normalised trajectories over time. Weight wrist position and
     # hand orientation separately; penalise one-sided measurements explicitly.
     common = (values[..., 0] > 0) & (query[..., 0] > 0)
@@ -144,8 +154,13 @@ def suggest(query: np.ndarray, candidates: list, values: np.ndarray) -> list[dic
     # Detections immediately after an occlusion can flip the estimated palm
     # orientation. Bound a single bad observation, still above the rejection
     # threshold, so it cannot outweigh an entire matched trajectory.
-    cost = np.where(common, np.minimum(wrist + 1.5 * fingers, 0.65), 0.55 * union)
+    return np.where(common, np.minimum(wrist + 1.5 * fingers, 0.65), 0.55 * union), union
+
+
+def suggest(query: np.ndarray, candidates: list, values: np.ndarray) -> list[dict]:
+    cost, union = costs(query, values)
     distances = cost.sum(axis=(1, 2)) / np.maximum(1, union.sum(axis=(1, 2)))
+    common = (values[..., 0] > 0) & (query[..., 0] > 0)
     result = {}
     for i in np.argsort(distances, kind='stable'):
         if distances[i] > MAX_DISTANCE or len(result) >= 3:

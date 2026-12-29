@@ -17,7 +17,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import assets, catalog, compose, lexicon, motion, pairs, pose, qipedc, qmedia, video, vncorenlp
+from . import assets, catalog, compose, lexicon, motion, pairs, pose, qipedc, qmedia, sentence, video, vncorenlp
 
 
 class Translation(BaseModel):
@@ -33,6 +33,11 @@ class Gesture(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True, allow_inf_nan=False)
     frames: list[Frame] = Field(min_length=5, max_length=180)
     times: list[float] = Field(min_length=5, max_length=180)
+
+
+class SignedSentence(Gesture):
+    frames: list[Frame] = Field(min_length=8, max_length=360)
+    times: list[float] = Field(min_length=8, max_length=360)
 
 
 def error(status: int, code: str, message: str) -> JSONResponse:
@@ -188,6 +193,7 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
     singles = visign_clips(root, index)
     media = dictionary_clips(root, entries or {}) if rows else {}
     candidates, values = motion.load(root, singles if rows else {}, media, entries or {})
+    decoder = sentence.build(rows, candidates, values, entries or {}, media)
     if entries:
         entries = qipedc.with_aliases(entries)
     analyze = vncorenlp.load(root)
@@ -211,6 +217,8 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def invalid_input(request: Request, exc: RequestValidationError):
+        if request.url.path.rstrip('/') == '/api/sentence':
+            return error(422, 'invalid_gesture', 'Dữ liệu câu ký không hợp lệ. Hãy thử lại một câu ngắn.')
         if request.url.path.rstrip('/') == '/api/suggest':
             return error(422, 'invalid_gesture', 'Đoạn ký không hợp lệ. Hãy thử lại một từ.')
         return error(422, 'invalid_text', 'Hãy nhập một từ hoặc câu tiếng Việt, tối đa 500 ký tự.')
@@ -227,6 +235,21 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
             except ValueError as exc:
                 return error(422, 'invalid_gesture', str(exc))
             suggestions = motion.suggest(query, candidates, values)
+        return JSONResponse({'suggestions': suggestions}, headers={'Cache-Control': 'no-store'})
+
+    @app.post('/api/sentence')
+    def read_sentence(body: SignedSentence) -> Response:
+        times = np.asarray(body.times)
+        if (len(times) != len(body.frames) or not 0.4 <= times[-1] - times[0] <= 16
+                or times[0] < 0 or not (np.diff(times) > 0).all()):
+            return error(422, 'invalid_gesture', 'Hãy ký một câu trong khoảng 0,4 đến 16 giây.')
+        if not decoder.paths and not decoder.roles:
+            return error(503, 'unavailable', 'Thiếu mẫu câu. Hãy kiểm tra kho pose và chạy prepare-motion.')
+        with workers:
+            try:
+                suggestions = sentence.decode(np.asarray(body.frames), times, decoder)
+            except ValueError as exc:
+                return error(422, 'invalid_gesture', str(exc))
         return JSONResponse({'suggestions': suggestions}, headers={'Cache-Control': 'no-store'})
 
     @app.post('/api/dictionary')
