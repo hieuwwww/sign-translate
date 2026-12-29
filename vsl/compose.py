@@ -1,7 +1,5 @@
 """Segment an unlisted sentence without silently dropping an unknown word."""
 
-import unicodedata
-
 from . import catalog, grammar, qipedc
 from .vncorenlp import Analyze
 
@@ -49,13 +47,10 @@ def _order(spans: list[tuple[range, dict]], conversion: grammar.Conversion) -> t
 
 
 def resolve(text: str, entries: dict, media: dict, index: dict, analyze: Analyze | None = None) -> dict:
-    clean = ' '.join(unicodedata.normalize('NFC', text).replace('_', ' ').split())
-    conversion = grammar.convert(clean, analyze)
+    conversion = grammar.convert(text, analyze)
     # catalog.key strips a final period from each candidate span. Check boundaries first.
-    declarative = not any(c in clean.removesuffix('.') for c in '.?!;:,…')
-    if clean.endswith(('.', '?', '!')):
-        clean = clean[:-1].rstrip()
-    tokens = clean.split()
+    declarative = not any(c in text.rstrip().removesuffix('.') for c in '.?!;:,…')
+    tokens = conversion.syllables
     signs = {}
     for signer, label in index:
         signs.setdefault(qipedc.key(label), {})[signer] = label

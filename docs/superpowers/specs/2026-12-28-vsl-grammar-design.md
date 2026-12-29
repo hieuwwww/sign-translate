@@ -12,3 +12,7 @@ Người dùng yêu cầu xây lại quy tắc từ luận án Nguyễn Thị B�
 
 - Tải tệp ghim và kiểm SHA-256 vào `.vsl/` ngoài Git bằng lệnh chuẩn bị. Python 3.11 Linux x86-64, JPype và Java 21 trong môi trường khóa. API nạp một lần khi có đủ mô hình, tối đa 2 GiB heap, tuần tự hóa phân tích. Không tải mạng khi dịch, không mở cổng NLP. Thiếu mô hình vẫn dùng được B5.
 - Chỉ tác động nhánh ghép sau kiểm tra cách ly/mơ hồ và tra nguyên mẫu. Dùng vị trí tiếng gốc để đổi thứ tự **chính các pose** đã chọn, giữ nguồn, người ký và mã; chỉ ánh xạ số đếm đã xác định sang mã chữ số tương ứng nếu cần. Tối đa 12 đoạn và 1.800 khung gồm chuyển tiếp. Nhãn phân biệt bản ghép thử với xem từng từ. Kiểm 239 đầu vào cũ, 4202 và Chromium trên kho cục bộ. Chỉ commit cục bộ.
+
+## Trạng ngữ thời gian (29/12)
+
+Với câu đơn có một cụm thời gian rõ nghĩa, người dùng chọn đưa thời gian lên đầu, thay vì giữ vị trí trong câu gốc hay chỉ hỗ trợ cụm đầu câu. `Hôm qua tôi uống nước`, `Tôi hôm qua uống nước` và `Tôi uống nước hôm qua` đều phải phát **HÔM QUA → TÔI → NƯỚC → UỐNG**. Đây là quy ước của dự án; bảng 3.6 chỉ quy định thứ tự chủ ngữ, bổ ngữ và động từ. Giữ nguyên cụm thời gian, áp dụng các bảng 3.4–3.8 lên phần câu còn lại. Không hiểu từ hỏi thời gian, tân ngữ chỉ thời gian hoặc một phần của tên riêng là trạng ngữ. Chấp nhận một dấu phẩy sau cụm thời gian đứng đầu. Các dấu ngắt khác, nhiều mốc thời gian cạnh tranh hoặc nhiều mệnh đề vẫn cần xử lý thận trọng.

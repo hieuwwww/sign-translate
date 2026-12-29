@@ -51,6 +51,8 @@ App ưu tiên bản quay đã duyệt, câu và nhãn ViSign rồi nguyên mục
 
 **Ngữ pháp cho câu mới:** VnCoreNLP tách từ, gắn nhãn và tìm quan hệ giữa các từ ngay trên máy. Bộ chuyển đổi dựa trên [năm nhóm quy tắc của Nguyễn Thị Bích Điệp](docs/superpowers/specs/2026-12-28-vsl-grammar-design.md): số đếm sau danh từ, động từ trước phủ định, bổ ngữ trước động từ, từ hỏi ở cuối và phủ định cuối câu. Có rút gọn theo ngữ cảnh, chẳng hạn `Khế thì chua` → `Khế chua`. Giữ cụm có sẵn như `không có`. Với câu hỏi nên nhập dấu `?`. Nếu cấu trúc chưa rõ hoặc việc đảo sẽ cắt đôi ký hiệu, app ghi **Xem từng từ · Theo thứ tự tiếng Việt**. Thiếu mẫu thì app nêu phần thiếu.
 
+**Thời gian trong câu đơn:** Theo quy ước của dự án, app đưa cả cụm thời gian đã nhận diện lên đầu. `Hôm qua, tôi uống nước.`, `Tôi hôm qua uống nước` và `Tôi uống nước hôm qua` đều cho **HÔM QUA → TÔI → NƯỚC → UỐNG**. Với `Hôm qua tôi không uống nước`, `KHÔNG` đứng sau `UỐNG`. Một số cụm như `vé ngày mai` có thể chỉ ngày của vé nên được giữ cùng danh từ.
+
 Để thử riêng ngữ pháp ngay cả khi thiếu pose, chạy `docker compose run --rm vsl gloss 'Cường không ăn táo.'`. Lệnh `gloss` cho trật tự dự kiến trước khi tra kho. `lookup` và `pose` vẫn dành cho mẫu có sẵn.
 
 ## Tra câu và xuất MP4 bằng CLI

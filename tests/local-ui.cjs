@@ -663,6 +663,11 @@ async function testComposition(page) {
     ['tôi không uống nước', 'negative', 'TÔI → NƯỚC → UỐNG → KHÔNG'],
     ['Tôi không uống sữa.', 'negative', 'TÔI → SỮA → UỐNG → KHÔNG'],
     ['Tôi uống nước.', 'object', 'TÔI → NƯỚC → UỐNG'],
+    ['hôm qua tôi uống nước', 'object', 'HÔM QUA → TÔI → NƯỚC → UỐNG'],
+    ['Tôi hôm qua uống nước', 'object', 'HÔM QUA → TÔI → NƯỚC → UỐNG'],
+    ['Tôi uống nước hôm qua.', 'object', 'HÔM QUA → TÔI → NƯỚC → UỐNG'],
+    ['Hôm qua, tôi đã không uống nước.', 'negative', 'HÔM QUA → TÔI → NƯỚC → UỐNG → KHÔNG'],
+    ['Hôm qua ai uống nước?', 'question', 'HÔM QUA → NƯỚC → UỐNG → AI'],
     ['Ai uống nước?', 'question', 'NƯỚC → UỐNG → AI'],
     ['Hai quả táo', 'number', 'QUẢ TÁO → 2'],
   ]) {

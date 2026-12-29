@@ -54,3 +54,15 @@
 - [ ] Kiểm cả thân pose, `không có`, `hai quả táo`, câu chưa đủ mẫu, chọn biến thể và các nhãn trong Chromium. `.venv/bin/python -m unittest tests.test_grammar_compose` và `node tests/local-ui.cjs` → thứ tự cũ sai.
 - [ ] Gắn bộ chuyển đổi vào API và nhãn. Cập nhật cách chạy lệnh, đánh giá và giới hạn. `docker compose build frontend vsl`, `docker compose up -d --wait api frontend` → healthy.
 - [ ] Chạy `.venv/bin/python -m unittest discover`, `.venv/bin/python -m tests.check_coverage`, `node tests/local-ui.cjs` (NODE_PATH playwright-core) và `git diff --check 26cfe03` → xanh, 239 × 3 và 4202 bị chặn. Phân tích GitNexus và commit `feat: play and label composed poses in grammatical order`.
+
+### Task 4: Trạng ngữ thời gian kết hợp với luật câu đơn
+
+**Files:** `vsl/grammar.py`, `vsl/compose.py`, `tests/test_grammar.py`, `tests/test_grammar_compose.py`, `tests/local-ui.cjs`, `README.md`.
+
+**Interfaces:** `convert(text, analyze) -> Conversion` dùng cây đầy đủ của T1. `resolve` của T3 ghép theo chỉ số tiếng, giữ dấu phẩy sau thời gian ngoài các nhãn ký hiệu.
+
+- [ ] Viết kiểm thử: ba vị trí của “hôm qua” và dấu phẩy đầu câu cho cùng `HÔM QUA → TÔI → NƯỚC → UỐNG`; phủ định, câu hỏi, số đếm, mốc nhiều từ. Chặn tách nhầm cụm danh từ, mốc kép, ranh giới câu, mất từ hoặc sai mã pose. Kiểm bằng cả mô hình thật và Chromium.
+- [ ] `.venv/bin/python -m unittest -b tests.test_grammar tests.test_grammar_compose` và `node tests/local-ui.cjs` → đỏ vì `literal` hoặc sai thứ tự.
+- [ ] Phân biệt một trạng ngữ với danh ngữ, đặt nó trước phần câu được luật hiện có chấp nhận. Đồng bộ nguồn ghép và ghi ví dụ trong README. Kiểm lại hai nhóm Python → xanh.
+- [ ] So với `f4331fb` trên corpus và kiểm tra chéo thời gian, động từ, dạng câu; API phải phát đúng byte pose. Chạy `tests.check_coverage`, Chromium và `git diff --check f4331fb` → xanh.
+- [ ] GitNexus detect-changes và commit cục bộ `fix: compose time-first sign order across simple Vietnamese clauses`. Chạy `.venv/bin/python -m unittest discover -b` → xanh.

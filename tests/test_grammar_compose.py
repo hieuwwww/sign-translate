@@ -15,6 +15,17 @@ from vsl import api, assets, compose, lexicon, pose, qipedc, vncorenlp
 
 
 class SignOrderTests(unittest.TestCase):
+    def test_comma_after_valid_time_does_not_hide_a_fixed_phrase_or_missing_marker(self):
+        words = parse('Hôm_qua/N/4/tmp tôi/P/4/sub vừa/R/4/adv uống/V/0/root nước/N/4/dob')
+        result = compose.resolve('Hôm qua, tôi vừa uống nước.', {}, {}, dict.fromkeys(lexicon.keys()), lambda _: words)
+        self.assertEqual((result['parts'], result['missing']), ([], ['vừa']))
+        words = parse('Hôm_qua/N/4/tmp tôi/P/4/sub không/R/4/adv có/V/0/root nước/N/4/dob')
+        entries = qipedc._index([('D0112', 'không có', '', 'Ngữ động từ', 0)])
+        result = compose.resolve('Hôm qua, tôi không có nước.', entries, {'D0112': {}},
+                                 dict.fromkeys(lexicon.keys()), lambda _: words)
+        self.assertEqual([p['label'] for p in result['parts']], ['HÔM QUA', 'TÔI', 'KHÔNG CÓ', 'NƯỚC'])
+        self.assertEqual(result['rule'], 'literal')
+
     def resolve(self, tags, punctuation=''):
         entries = qipedc._index([
             ('W02757B', 'quả táo', '', 'Danh từ', 0), ('D0531', '2', '', 'Số từ', 0),
@@ -43,6 +54,15 @@ class SignOrderTests(unittest.TestCase):
         ripe = self.resolve('quả/Nc/0/root táo/N/1/nmod chín/A/1/nmod')
         self.assertEqual([p['id'] for p in ripe['parts']], ['W02757B', 'W00616'])
 
+    def test_time_first_keeps_chosen_signs_digit_and_missing_word(self):
+        result = self.resolve('Tôi/P/3/sub đã/R/3/adv mua/V/0/root chín/M/5/det quả/Nc/3/dob '
+                              'táo/N/5/nmod hôm_qua/N/5/tmp')
+        self.assertEqual([p.get('key') or p['id'] for p in result['parts']],
+                         ['HÔM_QUA', 'TÔI', 'W02757B', 'D0538', 'MUA'])
+        self.assertEqual(result['rule'], 'object')
+        missing = self.resolve('Sáng/N/4/tmp nay/P/1/det tôi/P/4/sub uống/V/0/root nước/N/4/dob')
+        self.assertEqual((missing['missing'], missing['parts']), (['Sáng', 'nay'], []))
+
     def test_keep_fixed_sign_if_an_order_would_split_it(self):
         for tags, expected in [
             ('Tôi/P/3/sub không/R/3/adv có/V/0/root nước/N/3/dob', ['TÔI', 'KHÔNG CÓ', 'NƯỚC']),
@@ -69,6 +89,30 @@ class SignOrderTests(unittest.TestCase):
 
 
 class PlaybackTest(unittest.TestCase):
+    def test_time_positions_and_comma_play_identical_pose_sequences(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        keys = ['HÔM_QUA', 'TÔI', 'NƯỚC', 'UỐNG']
+        clips = {('S010', label): sample(100 + 50*i) for i, label in enumerate(keys)}
+        prepare_clips(root, clips)
+        expected, _, _ = pose.compose([pose.decode(data) for data in clips.values()])
+        examples = {
+            'Hôm qua, tôi uống nước.': 'Hôm_qua/N/3/tmp tôi/P/3/sub uống/V/0/root nước/N/3/dob',
+            'Tôi hôm qua uống nước': 'Tôi/P/3/sub hôm_qua/N/3/tmp uống/V/0/root nước/N/3/dob',
+            'Tôi uống nước hôm qua': 'Tôi/P/2/sub uống/V/0/root nước/N/2/dob hôm_qua/N/3/nmod',
+        }
+        analyze = Mock()
+        with patch.object(assets, 'sentences', return_value=sentences()), patch.object(qipedc, 'load', return_value={}), \
+                patch.object(vncorenlp, 'load', return_value=analyze), TestClient(api.create_app(root)) as client:
+            for text, tags in examples.items():
+                with self.subTest(text=text):
+                    analyze.return_value = parse(tags)
+                    response = client.post('/api/translate', json={'text': text}, headers={'X-VSL-Playback': 'compose'})
+                    self.assertEqual(response.status_code, 200)
+                    meta = json.loads(response.headers['X-VSL-Metadata'])
+                    self.assertEqual((meta['rule'], meta['labels']), ('object', ['HÔM QUA', 'TÔI', 'NƯỚC', 'UỐNG']))
+                    self.assertEqual([p['key'] for p in meta['parts']], keys)
+                    self.assertEqual(response.content, expected)
+
     def test_api_still_plays_b5_negation_when_model_access_is_denied(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         prepare_clips(root, {('S010', label): sample(x) for label, x in

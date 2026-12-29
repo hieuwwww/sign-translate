@@ -1,5 +1,6 @@
 """Conservative dependency equivalents of Điệp tables 3.3–3.8 and 3.13."""
 
+import re
 import unicodedata
 from dataclasses import dataclass
 
@@ -10,6 +11,19 @@ NOUNS = {'N', 'Np', 'Nc', 'Nu', 'Ny', 'P'}
 WH = {'ai', 'gì', 'mấy', 'bao nhiêu', 'bao giờ', 'tại sao', 'vì sao', 'đâu', 'nào', 'như thế nào'}
 DIGITS = {name: str(i) for i, name in enumerate('một hai ba bốn năm sáu bảy tám chín mười'.split(), 1)}
 
+# A tmp edge alone is insufficient: VnCoreNLP also uses it for questions,
+# subordinate clauses and even non-temporal nouns. Match whole phrases only.
+_COUNT = r'(?:\d+|' + '|'.join(DIGITS) + ')'
+_DAYPART = r'(?:sáng|trưa|chiều|tối|đêm)'
+_TIME = re.compile(
+    r'(?<!\S)(?:vào )?(?:(?:ngày )?hôm (?:qua|nay|kia|trước)|ngày (?:mai|kia|mốt)|mai|'
+    rf'{_DAYPART} (?:hôm |ngày )?(?:qua|nay|mai)|(?:buổi|hồi) {_DAYPART}|bây giờ|hiện giờ|lúc nãy|'
+    rf'(?:{_COUNT} )?(?:ngày|tuần|tháng|năm) (?:trước|sau|tới)|(?:tuần|tháng|năm) này|năm (?:ngoái|nay)|'
+    rf'(?:mỗi|hằng|hàng) (?:ngày|tuần|tháng|năm|(?:buổi )?{_DAYPART})|'
+    rf'(?P<clock>(?:lúc )?{_COUNT} giờ(?: {_DAYPART})?))(?!\S)')
+_DATED_NOUNS = {'vé', 'lịch', 'báo', 'tin', 'tin tức', 'bản tin', 'kế hoạch', 'thời tiết',
+                'bữa', 'lớp', 'lớp học', 'thông báo'}
+
 
 @dataclass(frozen=True)
 class Conversion:
@@ -17,6 +31,7 @@ class Conversion:
     gloss: str
     order: list[int]  # zero-based syllable offsets in the source, not dictionary or parser indices
     numbers: dict[int, str]
+    syllables: list[str]  # exact input to sign lookup, including any unrecognized punctuation
 
 
 @dataclass(frozen=True)
@@ -77,7 +92,8 @@ def _patterns(words: list[_Word], root: _Word, question: bool) -> tuple[str, lis
 
 
 def _predicate(words: list[_Word], root: _Word, question: bool) -> tuple[str, list[_Word]] | None:
-    left, right = words[:root.index-1], words[root.index:]
+    pivot = words.index(root)  # dependency indices still include the time phrase
+    left, right = words[:pivot], words[pivot+1:]
     # VnCoreNLP can tag a whole interrogative as a nominal object. These
     # adjuncts have no supported rewrite, even when the final “?” is absent.
     if any(w.key in {'lúc nào', 'thế nào', 'bao lâu'} for w in words):
@@ -126,41 +142,155 @@ def _predicate(words: list[_Word], root: _Word, question: bool) -> tuple[str, li
     if (asked and asked[0].key in {'mấy', 'bao nhiêu'} and len(obj) >= 2
             and obj[0].pos == 'Nc' and obj[0].key in {'quả', 'cái', 'con', 'quyển'}):
         obj = obj[1:]
+    if asked and [w.key for w in obj] == ['cái', 'gì']:
+        asked = obj  # “muốn cái gì?”, not “cái muốn gì?”
     body = [w for w in subject + obj if w not in asked]
     rule = 'negative' if negatives else 'question' if asked else 'object' if obj else 'reduced'
     return rule, [*body, *verbs, *negatives, *asked]
 
 
-def convert(text: str, analyze: Analyze | None) -> Conversion:
-    text = ' '.join(unicodedata.normalize('NFC', text).replace('_', ' ').split())
-    plain = text[:-1].rstrip() if text.endswith(('.', '?', '!')) else text
-    syllables = plain.split()
-    original = Conversion('literal', plain, list(range(len(syllables))), {})
-    if (not analyze or not 2 <= len(syllables) <= 48 or text.endswith('!')
-            or not all(s.isalnum() for s in syllables)):
-        return original
-    parsed = analyze(text)
+def _parse(plain: str, ending: str, analyze: Analyze, offsets: list[int]) -> list[_Word]:
+    parsed = analyze(plain + ending)
     if ' '.join(w.text for w in parsed) != plain:
-        return original
+        return []
     words, start = [], 0
     for i, w in enumerate(parsed, 1):
-        words.append(_Word(w.text, w.pos, w.head, w.rel, i, start))
-        start += len(w.text.split())
+        end = start + len(w.text.split())
+        if offsets[end-1] - offsets[start] != end - start - 1:
+            return []  # a new token may not straddle a removed time phrase
+        words.append(_Word(w.text, w.pos, w.head, w.rel, i, offsets[start]))
+        start = end
+    return words
+
+
+def _time_attachment(w: _Word, words: list[_Word], root: _Word) -> bool:
+    if w.rel in {'sub', 'root'}:
+        return True  # subject/root confusion still requires an independent predicate
+    parent = words[w.head-1]
+    if w.rel == 'tmp':
+        return parent.pos == 'V' or parent.rel in {'root', 'sub', 'dob'}
+    if w.rel == 'loc':
+        return w.key == 'vào' and parent == root
+    # VnCoreNLP frequently attaches final time to the object. Keep nominal
+    # dates such as “vé ngày mai” together instead of changing what is dated.
+    return w.rel == 'nmod' and parent.rel in {'sub', 'dob'} and parent.key not in _DATED_NOUNS
+
+
+def _time(words: list[_Word], root: _Word, plain: str) -> range | None:
+    """Source syllables of one movable adjunct; None for conflicting boundaries."""
+    boundaries = {w.start: i for i, w in enumerate(words)}
+    boundaries[len(plain.split())] = len(words)
+    found = range(0)
+    for match in _TIME.finditer(plain.casefold()):
+        start = plain.count(' ', 0, match.start())
+        end = start + len(match.group().split())
+        if end not in boundaries:
+            return None
+        if start not in boundaries:
+            # A pronoun sometimes gets joined to the first syllable of “tối
+            # qua”. Only a separately verified clause can recover this case.
+            if found or plain[:match.start()].strip().casefold() not in {'tôi', 'chúng tôi', 'bạn', 'họ'}:
+                return None
+            found = range(start, end)
+            continue
+        i, j = boundaries[start], boundaries[end]
+        span = words[i:j]
+        if any(w.pos == 'Np' for w in span) or (match.group() == 'mai' and span[0].rel != 'tmp'):
+            continue  # a name, or a nominal modifier as in “hoa mai”
+        if i and words[i-1].key in {'hơn', 'như', 'từ', 'kể từ'}:
+            return None  # “sớm hơn hôm qua” does not say the event was yesterday
+        if i and match['clock']:
+            if root.key in {'đặt', 'muốn', 'hẹn'} or (match.group().endswith(' giờ') and
+                                                     not match.group().startswith(('lúc ', 'vào '))):
+                return None  # duration or time of a booking/alarm
+        outside = [w for w in span if not i < w.head <= j]
+        if any(w.rel == 'dob' for w in outside):
+            continue  # “Tôi nhớ hôm qua”
+        if found:
+            return None
+        if not all(_time_attachment(w, words, root) for w in outside):
+            continue
+        if i and j != len(words) and root.pos == 'V' and (
+                j >= root.index or any(w.rel != 'adv' for w in words[j:root.index-1])):
+            return None
+        if i == root.index and root.pos == 'V' and root.key not in {'đi', 'đến', 'ngủ', 'chạy', 'về'}:
+            return None  # no independent object; “thích ngày mai” is ambiguous
+        found = range(start, end)
+    return found
+
+
+def _timed_clause(words: list[_Word], root: _Word, when: range, syllables: list[str],
+                  ending: str, analyze: Analyze) -> tuple[str, list[_Word]] | None:
+    clause = [w for w in words if w.start >= when.stop or w.start + len(w.text.split()) <= when.start]
+    aligned = any(w.start == when.start for w in words)
+    if (aligned and root in clause and root.pos == 'V' and root.key != 'là' and
+            any(w.rel == 'sub' and w.head == root.index for w in clause)):
+        return _predicate(clause, root, ending == '?')
+
+    # The parser can hang the subject off the time (“tối qua tôi …”),
+    # or tag the subject as root. Verify the same verb and direct object
+    # on both trees. Never retry a multi-clause or incomplete parse.
+    verbs = [w for w in clause if w.pos == 'V']
+    if len(verbs) != 1 or verbs[0].key == 'là' or any(w.rel in {'coord', 'conj'} for w in clause):
+        return None
+    verb = verbs[0]
+    objects = [w.start for w in clause if w.rel == 'dob' and w.head == verb.index]
+    if len(objects) != 1:
+        return None
+    offsets = [i for i in range(len(syllables)) if i not in when]
+    retry = _parse(' '.join(syllables[i] for i in offsets), ending, analyze, offsets)
+    head = next((w for w in retry if w.rel == 'root' and w.pos == 'V'), None)
+    if (not head or (head.start, head.text) != (verb.start, verb.text)
+            or not any(w.head == head.index and w.rel == 'sub' for w in retry)
+            or [w.start for w in retry if w.head == head.index and w.rel == 'dob'] != objects):
+        return None
+    return _predicate(retry, head, ending == '?')
+
+
+def convert(text: str, analyze: Analyze | None) -> Conversion:
+    text = ' '.join(unicodedata.normalize('NFC', text).replace('_', ' ').split())
+    ending = text[-1:] if text.endswith(('.', '?', '!')) else ''
+    plain = text.removesuffix(ending).rstrip()
+    syllables = plain.split()
+    original = Conversion('literal', plain, list(range(len(syllables))), {}, syllables)
+    if not analyze or ending == '!':
+        return original
+    prefix, comma, rest = plain.partition(',')
+    if comma:
+        if not _TIME.fullmatch(prefix.rstrip().casefold()) or not rest.strip():
+            return original
+        plain = prefix.rstrip() + ' ' + rest.lstrip()
+        syllables = plain.split()
+    if not 2 <= len(syllables) <= 48 or not all(s.isalnum() for s in syllables):
+        return original
+    offsets = list(range(len(syllables)))
+    words = _parse(plain, ending, analyze, offsets)
     root = next((w for w in words if w.rel == 'root'), None)
     if not root:
         return original
-    question = text.endswith('?')
-    match = _patterns(words, root, question)
-    if not match and root.pos == 'V' and root.key != 'là':
-        match = _predicate(words, root, question)
-    if not match and not question and root.pos in NOUNS and words[0].pos == 'M':
+    question = ending == '?'
+    when = range(0)
+    match = None if comma else _patterns(words, root, question)
+    if not match:
+        when = _time(words, root, plain)
+        if when is None or (comma and when != range(len(prefix.split()))):
+            return original
+        if comma:
+            original = Conversion('literal', plain, offsets, {}, syllables)
+        if when:
+            match = _timed_clause(words, root, when, syllables, ending, analyze)
+        elif root.pos == 'V' and root.key != 'là':
+            match = _predicate(words, root, question)
+    if not match and not when and not question and root.pos in NOUNS and words[0].pos == 'M':
         noun = _noun(words, 0, 'root')
         if noun:
             match = 'number', noun
-    if not match or match[1] == words:
+    if not match:
         return original
-    rule, ordered = match
-    order = [j for w in ordered for j in range(w.start, w.start + len(w.text.split()))]
-    numbers = {w.start: DIGITS[w.key] for w in ordered if w.key in DIGITS and w.pos == 'M'
+    rule, body = match
+    order = list(when) + [j for w in body for j in range(w.start, w.start + len(w.text.split()))]
+    if order == offsets:
+        return original
+    numbers = {w.start: DIGITS[w.key] for w in body if w.key in DIGITS and w.pos == 'M'
                and w.rel == 'det' and w.head > w.index}
-    return Conversion(rule, ' '.join(w.text for w in ordered), order, numbers)
+    return Conversion(rule, ' '.join(syllables[i] for i in order), order, numbers, syllables)
