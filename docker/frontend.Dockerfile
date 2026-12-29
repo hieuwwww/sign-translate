@@ -10,6 +10,8 @@ COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
 # The Git dependencies already contain their built assets. Skip their nested
 # development installs' lifecycle hooks (including the obsolete libvips downloader).
 RUN --mount=type=cache,target=/root/.npm npm_config_ignore_scripts=true npm ci --no-audit --no-fund
+COPY local-ui/hands/package*.json hands/
+RUN --mount=type=cache,target=/root/.npm npm ci --prefix hands --ignore-scripts --no-audit --no-fund
 
 # Local entry point: keep the fork's pinned viewer, theme and build tooling
 # without starting its cloud app, SSR, analytics or service worker.

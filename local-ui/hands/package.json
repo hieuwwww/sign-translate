@@ -1,0 +1,7 @@
+{
+  "name": "vsl-hand-recovery",
+  "private": true,
+  "dependencies": {
+    "@mediapipe/hands": "0.4.1675469240"
+  }
+}

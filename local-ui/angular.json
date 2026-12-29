@@ -17,7 +17,9 @@
             "assets": [
               "src/assets",
               {"input": "node_modules/@mediapipe/holistic", "glob": "*.{js,data,wasm,binarypb,tflite}",
-               "ignore": ["pose_landmark_heavy.tflite", "pose_landmark_full.tflite"], "output": "assets/holistic"}
+               "ignore": ["pose_landmark_heavy.tflite", "pose_landmark_full.tflite"], "output": "assets/holistic"},
+              {"input": "hands/node_modules/@mediapipe/hands", "glob": "*.{js,data,wasm,binarypb,tflite}",
+               "ignore": ["hand_landmark_lite.tflite"], "output": "assets/hands"}
             ],
             "styles": ["src/theme/ionic-variables.scss", "src/translate.scss"],
             "outputHashing": "all",

@@ -188,6 +188,8 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
     singles = visign_clips(root, index)
     media = dictionary_clips(root, entries or {}) if rows else {}
     candidates, values = motion.load(root, singles if rows else {}, media, entries or {})
+    if entries:
+        entries = qipedc.with_aliases(entries)
     analyze = vncorenlp.load(root)
     try:
         contributions, videos = contributed_clips(root, rows)

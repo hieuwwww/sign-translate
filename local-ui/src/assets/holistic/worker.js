@@ -9,17 +9,64 @@ const ready = model.initialize().then(() => {
   const runtime = model.h;
   runtime.K ??= runtime.i.GL.currentContext.GLctx;
 });
-let capturedAt;
+let detection;
 model.onResults(result => {
   result.image?.close?.();
-  postMessage({capturedAt, pose: result.poseLandmarks, face: result.faceLandmarks,
-    left: result.leftHandLandmarks, right: result.rightHandLandmarks});
+  detection = {pose: result.poseLandmarks, face: result.faceLandmarks,
+    left: result.leftHandLandmarks, right: result.rightHandLandmarks};
 });
+
+// Warm the optional detector during camera start, not during a short sign.
+// One bitmap at a time. An unsupported nested worker or a missing model must
+// never prevent Holistic from returning its own measurements.
+let hands, available = false, pending;
+function disableHands() {
+  available = false;
+  hands?.terminate();
+  pending?.([]);
+}
+try {
+  hands = new Worker('../hands/worker.js');
+  hands.onerror = event => { event.preventDefault(); disableHands(); };
+  hands.onmessage = ({data}) => {
+    if (data === 'ready') available = true;
+    else if (Array.isArray(data)) pending?.(data);
+    else disableHands();
+  };
+} catch { disableHands(); }
+
+async function recover(frame, bitmap) {
+  const {pose} = frame;
+  if (!available || !pose || ![0, 11, 12].every(i => pose[i]?.visibility >= .4)) return;
+  const {width, height} = bitmap;
+  const distance = (a, b) => Math.hypot((a.x - b.x) * width, (a.y - b.y) * height);
+  const scale = distance(pose[11], pose[12]);
+  const sides = [['left', 15], ['right', 16]];
+  const missing = sides.filter(([side, i]) => !frame[side]?.length && pose[i]?.visibility >= .4 &&
+    distance(pose[i], pose[0]) < scale);
+  if (!missing.length) return;
+  const found = await new Promise(resolve => {
+    const timeout = setTimeout(disableHands, 600);
+    pending = result => { clearTimeout(timeout); pending = undefined; resolve(result); };
+    try { hands.postMessage(bitmap, [bitmap]); } catch { disableHands(); }
+  });
+  // Handedness labels assume a mirrored feed. Match physical wrists instead,
+  // abstaining on overlapping wrists or duplicate detections of the same hand.
+  for (const hand of found) {
+    if (hand.length !== 21 || sides.some(([s]) => frame[s]?.length && distance(frame[s][0], hand[0]) < .2 * scale)) continue;
+    const close = missing.filter(([, i]) => distance(pose[i], hand[0]) < .35 * scale);
+    if (close.length === 1 && !frame[close[0][0]]?.length) frame[close[0][0]] = hand;
+  }
+}
+
 onmessage = async ({data: {bitmap, time}}) => {
-  capturedAt = time;
   try {
     await ready;
+    detection = undefined;
     await model.send({image: bitmap});
+    if (!detection) throw new Error('Missing Holistic result');
+    await recover(detection, bitmap);
+    postMessage({capturedAt: time, ...detection});
   } catch (error) {
     console.error(error);
     postMessage({failed: true});

@@ -19,6 +19,24 @@ def key(text: str) -> str:
     return catalog.key(text.replace('_', ' '))
 
 
+def lookup_entry(entry: dict) -> dict:
+    """Reviewed short labels only. W02144 'má' is the cheek, not the parent."""
+    if entry['id'] == 'W02110' and key(entry['word']) == 'má (giống: mẹ)':
+        return dict(entry, word='mẹ')
+    return entry
+
+
+def with_aliases(entries: dict) -> dict:
+    # Only build the lookup view after matching raw entries to media manifests.
+    view = entries.copy()
+    for group in entries.values():
+        for entry in group:
+            alias = lookup_entry(entry)
+            if alias is not entry:
+                view.setdefault(key(alias['word']), [alias])
+    return view
+
+
 def _records(raw: bytes) -> list[tuple]:
     if len(raw) > MAX_BYTES:
         raise ValueError('Danh mục QIPEDC vượt quá kích thước dự kiến.')

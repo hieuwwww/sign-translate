@@ -19,6 +19,7 @@ WORD_CLASSES = {'danh từ', 'động từ', 'tính từ', 'đại từ', 'trạ
 
 
 def eligible(entry: dict) -> bool:
+    entry = qipedc.lookup_entry(entry)
     return (compose.phrase(entry) and len(qipedc.key(entry['word']).split()) <= 2 and
             not any(c in entry['word'] for c in '.,') and entry['tl'].strip().casefold() in WORD_CLASSES)
 
@@ -118,7 +119,7 @@ def load(root: Path, singles: dict, media: dict, entries: dict) -> tuple[list, n
             code = entry['id']
             if code in media and eligible(entry):
                 clip = media[code]
-                candidates[code, clip.pose_digest] = dict(id=code, word=entry['word'], region=entry['region'],
+                candidates[code, clip.pose_digest] = dict(id=code, word=qipedc.lookup_entry(entry)['word'], region=entry['region'],
                                                          source='QIPEDC', video_id=clip.id)
     try:
         with np.load(root / INDEX, allow_pickle=False) as cache:
