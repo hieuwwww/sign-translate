@@ -14,10 +14,12 @@ Muốn tìm từ theo động tác? Bấm **Đổi chiều** (⇄), **Bật came
 export VSL_UID="$(id -u)" VSL_GID="$(id -g)"
 docker compose build frontend vsl
 docker compose run --rm vsl prepare-qipedc  # bỏ qua nếu đã có danh mục B3
-docker compose run --rm vsl prepare-motion  # bỏ qua nếu đã lập chỉ mục v2 cho kho hiện tại
+docker compose run --rm vsl prepare-motion  # cần lập lại nếu đang dùng chỉ mục v1 hoặc v2
 docker compose run --rm vsl prepare-grammar
-docker compose up -d --wait api frontend
+docker compose up -d --wait --force-recreate api frontend
 ```
+
+Chỉ mục webcam v3 nhận cả mẫu **mẹ** (`W02110`) nếu đã nhập video và pose. Khi nâng cấp, `prepare-motion` dùng lại pose trên máy. API đọc chỉ mục khi khởi động.
 
 Mở **[trang dịch cục bộ](http://127.0.0.1:8080/sign/translate/)**. Chọn một ví dụ hoặc tự nhập rồi nhấn **Dịch** (`Ctrl+Enter`). Dùng **Xóa** để bắt đầu lại. Khi sửa chữ, app dừng kết quả cũ. Bạn có thể mở hoặc thả tệp `.pose` để xem riêng trong trình duyệt.
 

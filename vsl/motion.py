@@ -9,7 +9,7 @@ import numpy as np
 from . import catalog, compose, lexicon, pose, qipedc, qmedia
 
 INDEX = 'motion.npz'
-INDEX_VERSION = 2  # wrist positions relative to each frame's shoulders
+INDEX_VERSION = 3  # v2 features, rebuilt with the verified QIPEDC lookup labels
 STEPS = 24
 SHAPE = (STEPS, 2, 23)  # presence, wrist xy, 10 finger joints relative to wrist
 JOINTS = [2, 4, 6, 8, 10, 12, 14, 16, 18, 20]

@@ -42,9 +42,9 @@ async function recover(frame, bitmap) {
   const distance = (a, b) => Math.hypot((a.x - b.x) * width, (a.y - b.y) * height);
   const scale = distance(pose[11], pose[12]);
   const sides = [['left', 15], ['right', 16]];
-  const missing = sides.filter(([side, i]) => !frame[side]?.length && pose[i]?.visibility >= .4 &&
-    distance(pose[i], pose[0]) < scale);
-  if (!missing.length) return;
+  const reliable = sides.filter(([, i]) => pose[i]?.visibility >= .4);
+  const missingNearFace = ([side, i]) => !frame[side]?.length && distance(pose[i], pose[0]) < scale;
+  if (!reliable.some(missingNearFace)) return;
   const found = await new Promise(resolve => {
     const timeout = setTimeout(disableHands, 600);
     pending = result => { clearTimeout(timeout); pending = undefined; resolve(result); };
@@ -54,8 +54,8 @@ async function recover(frame, bitmap) {
   // abstaining on overlapping wrists or duplicate detections of the same hand.
   for (const hand of found) {
     if (hand.length !== 21 || sides.some(([s]) => frame[s]?.length && distance(frame[s][0], hand[0]) < .2 * scale)) continue;
-    const close = missing.filter(([, i]) => distance(pose[i], hand[0]) < .35 * scale);
-    if (close.length === 1 && !frame[close[0][0]]?.length) frame[close[0][0]] = hand;
+    const close = reliable.filter(([, i]) => distance(pose[i], hand[0]) < .35 * scale);
+    if (close.length === 1 && missingNearFace(close[0])) frame[close[0][0]] = hand;
   }
 }
 

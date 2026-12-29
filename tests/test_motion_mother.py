@@ -1,6 +1,7 @@
 import shutil
 from unittest.mock import patch
 
+import numpy as np
 from fastapi.testclient import TestClient
 
 from tests.test_api import sentences
@@ -35,6 +36,16 @@ class MotherTests(PairCase):
         self.extract.side_effect = capture
         with patch.object(qmedia, '_download', side_effect=lambda url, dest: shutil.copyfile(self.clip, dest)):
             self.assertEqual(qmedia.prepare(self.root, 'local', [])['ready'], 3)
+
+    def test_pre_alias_index_requires_rebuild_instead_of_suggesting_only_cheek(self):
+        media = api.dictionary_clips(self.root, self.entries)
+        # v2 included the cheek but skipped the long source label for mother.
+        np.savez(self.root / motion.INDEX, version=2, keys=[['W02144', media['W02144'].pose_digest]],
+                 values=motion.features(self.frames, self.times)[None])
+        with TestClient(api.create_app(self.root)) as client:
+            response = client.post('/api/suggest', json={'frames': self.frames.tolist(), 'times': self.times.tolist()})
+            self.assertEqual(response.status_code, 503, response.json())
+            self.assertIn('prepare-motion', response.json()['message'])
 
     def test_distinct_labels_same_verified_recording_and_exclusion(self):
         self.assertEqual(motion.prepare(self.root)['usable'], 2)
