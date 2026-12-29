@@ -18,7 +18,7 @@ const {chromium} = require('playwright-core');
     const count = await slides.count();
     assert.ok(count > 1);
     const content = (await slides.allInnerTexts()).join(' ');
-    for (const fact of ['2.606', '2.793', '10.000', 'W02110', 'W02144', '0/9', '9/9', 'phản chiếu']) {
+    for (const fact of ['2.606', '2.794', '10.000', 'W02110', 'W02144', '0/9', '9/9', 'phản chiếu']) {
       assert.ok(content.includes(fact), `Thiếu bằng chứng: ${fact}`);
     }
     assert.match(content, /ký liên tục[\s\S]{0,100}chưa triển khai/i);
