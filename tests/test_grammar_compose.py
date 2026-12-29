@@ -15,6 +15,15 @@ from vsl import api, assets, compose, lexicon, pose, qipedc, vncorenlp
 
 
 class SignOrderTests(unittest.TestCase):
+    def test_comma_does_not_hide_a_day_after_a_daypart(self):
+        words = parse('Buổi/N/5/tmp sáng/N/1/nmod hôm_qua/N/1/nmod tôi/P/5/sub uống/V/0/root nước/N/5/dob')
+        entries = qipedc._index([('W00368B', 'buổi sáng', '', 'Danh từ', 0)])
+        result = compose.resolve('Buổi sáng hôm qua, tôi uống nước.', entries, {'W00368B': {}},
+                                 dict.fromkeys(lexicon.keys()), lambda _: words)
+        self.assertEqual(result['missing'], [])
+        self.assertEqual([p.get('key') or p['id'] for p in result['parts']],
+                         ['W00368B', 'HÔM_QUA', 'TÔI', 'NƯỚC', 'UỐNG'])
+
     def test_comma_after_valid_time_does_not_hide_a_fixed_phrase_or_missing_marker(self):
         words = parse('Hôm_qua/N/4/tmp tôi/P/4/sub vừa/R/4/adv uống/V/0/root nước/N/4/dob')
         result = compose.resolve('Hôm qua, tôi vừa uống nước.', {}, {}, dict.fromkeys(lexicon.keys()), lambda _: words)
@@ -30,6 +39,7 @@ class SignOrderTests(unittest.TestCase):
         entries = qipedc._index([
             ('W02757B', 'quả táo', '', 'Danh từ', 0), ('D0531', '2', '', 'Số từ', 0),
             ('D0538', '9', '', 'Số từ', 0), ('W00616', 'chín', '', 'Tính từ', 0),
+            ('W03669B', 'trước', '', 'Tính từ', 0),
             ('D0112', 'không có', '', 'Ngữ động từ', 0), ('D0457', 'nước mắm', '', 'Danh từ', 0),
             ('W00001', 'nước mắm', '', 'Danh từ', 0), ('W00001B', 'nước mắm', '', 'Danh từ', 0),
             ('W00002', 'không nghe lời', '', 'Động từ', 0), ('W00003', 'không nghe', '', 'Động từ', 0),
@@ -53,6 +63,14 @@ class SignOrderTests(unittest.TestCase):
             self.assertEqual(result['rule'], 'number')
         ripe = self.resolve('quả/Nc/0/root táo/N/1/nmod chín/A/1/nmod')
         self.assertEqual([p['id'] for p in ripe['parts']], ['W02757B', 'W00616'])
+
+    def test_elapsed_days_select_number_signs(self):
+        for count, code in [('Hai', 'D0531'), ('Chín', 'D0538')]:
+            with self.subTest(count=count):
+                result = self.resolve(f'{count}/M/2/det ngày/N/5/tmp trước/A/2/nmod '
+                                      'tôi/P/5/sub uống/V/0/root nước/N/5/dob')
+                self.assertEqual([p.get('key') or p['id'] for p in result['parts']],
+                                 [code, 'NGÀY', 'W03669B', 'TÔI', 'NƯỚC', 'UỐNG'])
 
     def test_time_first_keeps_chosen_signs_digit_and_missing_word(self):
         result = self.resolve('Tôi/P/3/sub đã/R/3/adv mua/V/0/root chín/M/5/det quả/Nc/3/dob '

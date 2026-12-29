@@ -15,14 +15,19 @@ DIGITS = {name: str(i) for i, name in enumerate('một hai ba bốn năm sáu b�
 # subordinate clauses and even non-temporal nouns. Match whole phrases only.
 _COUNT = r'(?:\d+|' + '|'.join(DIGITS) + ')'
 _DAYPART = r'(?:sáng|trưa|chiều|tối|đêm)'
+_DAY = r'(?:hôm (?:qua|nay|kia|trước)|ngày (?:mai|kia|mốt))'
+_WEEKDAY = r'(?:thứ (?:hai|ba|tư|năm|sáu|bảy|[2-7])|chủ nhật)'
 _TIME = re.compile(
-    r'(?<!\S)(?:vào )?(?:(?:ngày )?hôm (?:qua|nay|kia|trước)|ngày (?:mai|kia|mốt)|mai|'
-    rf'{_DAYPART} (?:hôm |ngày )?(?:qua|nay|mai)|(?:buổi|hồi) {_DAYPART}|bây giờ|hiện giờ|lúc nãy|'
-    rf'(?:{_COUNT} )?(?:ngày|tuần|tháng|năm) (?:trước|sau|tới)|(?:tuần|tháng|năm) này|năm (?:ngoái|nay)|'
+    r'(?<!\S)(?:vào )?(?:'
+    rf'(?P<weekday>(?:(?:hôm|ngày|(?:buổi )?{_DAYPART}) )?{_WEEKDAY} tuần (?:trước|sau|tới|này))|'
+    rf'(?:(?:buổi|hồi) )?{_DAYPART} (?:{_DAY}|qua|nay|mai)|(?:buổi|hồi) {_DAYPART}|'
+    rf'{_DAY}|ngày hôm (?:qua|nay|kia|trước)|mai|bây giờ|hiện giờ|lúc nãy|'
+    rf'(?:(?P<count>{_COUNT}) )?(?:ngày|tuần|tháng|năm) (?:trước|sau|tới)|(?:tuần|tháng|năm) này|năm (?:ngoái|nay)|'
     rf'(?:mỗi|hằng|hàng) (?:ngày|tuần|tháng|năm|(?:buổi )?{_DAYPART})|'
-    rf'(?P<clock>(?:lúc )?{_COUNT} giờ(?: {_DAYPART})?))(?!\S)')
+    rf'(?P<clock>(?:lúc )?(?P<hour>{_COUNT}) giờ(?: {_DAYPART})?))(?!\S)')
 _DATED_NOUNS = {'vé', 'lịch', 'báo', 'tin', 'tin tức', 'bản tin', 'kế hoạch', 'thời tiết',
                 'bữa', 'lớp', 'lớp học', 'thông báo'}
+_QUESTION_TIMES = {'giờ', 'lúc', 'khi', 'buổi', 'hôm', 'ngày', 'tuần', 'tháng', 'năm'}
 
 
 @dataclass(frozen=True)
@@ -120,6 +125,13 @@ def _predicate(words: list[_Word], root: _Word, question: bool) -> tuple[str, li
             left.pop(0)
         elif wh in right and wh.key in {'mấy', 'bao nhiêu'} and wh == right[0] and wh.head > wh.index:
             right.pop(0)
+        elif len(right) > 2 and wh == right[-1] and wh.key == 'nào' and right[-2].key in _QUESTION_TIMES:
+            # “uống nước ngày nào?” asks about the time, not the water.
+            time = right[-2]
+            if (time.rel not in {'tmp', 'nmod'} or wh.head not in {time.index, time.head}
+                    or any(w.key in _DATED_NOUNS for w in right[:-2])):
+                return None
+            right, asked = right[:-2], right[-2:]
         elif not (left == asked or wh in right and wh == right[-1] and wh.key in {'ai', 'gì', 'nào'}):
             return None
 
@@ -142,8 +154,8 @@ def _predicate(words: list[_Word], root: _Word, question: bool) -> tuple[str, li
     if (asked and asked[0].key in {'mấy', 'bao nhiêu'} and len(obj) >= 2
             and obj[0].pos == 'Nc' and obj[0].key in {'quả', 'cái', 'con', 'quyển'}):
         obj = obj[1:]
-    if asked and [w.key for w in obj] == ['cái', 'gì']:
-        asked = obj  # “muốn cái gì?”, not “cái muốn gì?”
+    if asked and asked[0] in obj and (asked[0].key == 'nào' or [w.key for w in obj] == ['cái', 'gì']):
+        asked = right  # keep “cái gì”, “cái nào” and other choices together
     body = [w for w in subject + obj if w not in asked]
     rule = 'negative' if negatives else 'question' if asked else 'object' if obj else 'reduced'
     return rule, [*body, *verbs, *negatives, *asked]
@@ -167,38 +179,65 @@ def _time_attachment(w: _Word, words: list[_Word], root: _Word) -> bool:
     if w.rel in {'sub', 'root'}:
         return True  # subject/root confusion still requires an independent predicate
     parent = words[w.head-1]
+    # Both tmp and nmod can date a noun, including a classifier-headed
+    # phrase (“tấm vé ngày mai”). “Vào ngày mai” marks an explicit adjunct.
+    if parent.pos in NOUNS and w.key != 'vào':
+        for noun in words:
+            if noun.key not in _DATED_NOUNS:
+                continue
+            while noun != parent and noun.rel == 'nmod':
+                noun = words[noun.head-1]
+            if noun == parent:
+                return False
     if w.rel == 'tmp':
         return parent.pos == 'V' or parent.rel in {'root', 'sub', 'dob'}
     if w.rel == 'loc':
         return w.key == 'vào' and parent == root
-    # VnCoreNLP frequently attaches final time to the object. Keep nominal
-    # dates such as “vé ngày mai” together instead of changing what is dated.
-    return w.rel == 'nmod' and parent.rel in {'sub', 'dob'} and parent.key not in _DATED_NOUNS
+    return w.rel == 'nmod' and parent.rel in {'sub', 'dob'}
 
 
-def _time(words: list[_Word], root: _Word, plain: str) -> range | None:
-    """Source syllables of one movable adjunct; None for conflicting boundaries."""
+def _time(words: list[_Word], root: _Word, plain: str) -> tuple[range, dict[int, str]] | None:
+    """Source span and digit signs of one time; None for conflicting boundaries."""
     boundaries = {w.start: i for i, w in enumerate(words)}
-    boundaries[len(plain.split())] = len(words)
-    found = range(0)
+    size = len(plain.split())
+    boundaries[size] = len(words)
+    names = {i for w in words if w.pos == 'Np' for i in range(w.start, w.start + len(w.text.split()))}
+    found, numbers = range(0), {}
     for match in _TIME.finditer(plain.casefold()):
         start = plain.count(' ', 0, match.start())
         end = start + len(match.group().split())
+        if not names.isdisjoint(range(start, end)):
+            continue  # “Mai” can be just one syllable of a proper name
         if end not in boundaries:
             return None
+        # The phrase identifies the count even when VnCoreNLP merges “năm
+        # tháng”. A weekday's ordinal and the year unit are never counts.
+        digits = {plain.count(' ', 0, match.start(k)): DIGITS[match[k]]
+                  for k in ('count', 'hour') if match[k] in DIGITS}
         if start not in boundaries:
-            # A pronoun sometimes gets joined to the first syllable of “tối
-            # qua”. Only a separately verified clause can recover this case.
-            if found or plain[:match.start()].strip().casefold() not in {'tôi', 'chúng tôi', 'bạn', 'họ'}:
+            # Retry only a joined pronoun (“tôi tối”) or a final count
+            # joined to the direct object (“nước chín ngày trước”).
+            pronoun = plain[:match.start()].strip().casefold() in {'tôi', 'chúng tôi', 'bạn', 'họ'}
+            joined = (match['count'] and start in digits and end == size and start+1 in boundaries
+                      and words[boundaries[start+1]-1].rel == 'dob')
+            if found or not (pronoun or joined):
                 return None
-            found = range(start, end)
+            found, numbers = range(start, end), digits
             continue
         i, j = boundaries[start], boundaries[end]
         span = words[i:j]
-        if any(w.pos == 'Np' for w in span) or (match.group() == 'mai' and span[0].rel != 'tmp'):
-            continue  # a name, or a nominal modifier as in “hoa mai”
+        if match.group() == 'mai' and span[0].rel != 'tmp':
+            continue  # a nominal modifier as in “hoa mai”
         if i and words[i-1].key in {'hơn', 'như', 'từ', 'kể từ'}:
             return None  # “sớm hơn hôm qua” does not say the event was yesterday
+        # Never take “hai tuần trước” out of a weekday, or turn a possible
+        # ordinal (“cuốn sách thứ hai tuần trước”) into a date of the action.
+        if i and (words[i-1].key == 'thứ' or re.search(rf'\b{_WEEKDAY} $', plain[:match.start()].casefold())):
+            return None
+        if match['weekday'] and match.group().startswith('thứ ') and i > root.index:
+            obj = words[root.index:i]
+            if len(obj) > 1 or obj[0].key in {'người', 'lần', 'giải', 'hạng', 'phần'}:
+                return None
         if i and match['clock']:
             if root.key in {'đặt', 'muốn', 'hẹn'} or (match.group().endswith(' giờ') and
                                                      not match.group().startswith(('lúc ', 'vào '))):
@@ -208,15 +247,16 @@ def _time(words: list[_Word], root: _Word, plain: str) -> range | None:
             continue  # “Tôi nhớ hôm qua”
         if found:
             return None
-        if not all(_time_attachment(w, words, root) for w in outside):
+        if not all(_time_attachment(w, words, root) or
+                   (match['weekday'] and not i and w.rel == 'tpc' and w.head == root.index) for w in outside):
             continue
         if i and j != len(words) and root.pos == 'V' and (
                 j >= root.index or any(w.rel != 'adv' for w in words[j:root.index-1])):
             return None
         if i == root.index and root.pos == 'V' and root.key not in {'đi', 'đến', 'ngủ', 'chạy', 'về'}:
             return None  # no independent object; “thích ngày mai” is ambiguous
-        found = range(start, end)
-    return found
+        found, numbers = range(start, end), digits
+    return found, numbers
 
 
 def _timed_clause(words: list[_Word], root: _Word, when: range, syllables: list[str],
@@ -234,7 +274,9 @@ def _timed_clause(words: list[_Word], root: _Word, when: range, syllables: list[
     if len(verbs) != 1 or verbs[0].key == 'là' or any(w.rel in {'coord', 'conj'} for w in clause):
         return None
     verb = verbs[0]
-    objects = [w.start for w in clause if w.rel == 'dob' and w.head == verb.index]
+    # The object's start can still be checked when its last syllable was
+    # joined to the count. Never count an overlapping token as another verb.
+    objects = [w.start for w in words if w.start not in when and w.rel == 'dob' and w.head == verb.index]
     if len(objects) != 1:
         return None
     offsets = [i for i in range(len(syllables)) if i not in when]
@@ -269,12 +311,17 @@ def convert(text: str, analyze: Analyze | None) -> Conversion:
     if not root:
         return original
     question = ending == '?'
-    when = range(0)
+    when, numbers = range(0), {}
     match = None if comma else _patterns(words, root, question)
     if not match:
-        when = _time(words, root, plain)
-        if when is None or (comma and when != range(len(prefix.split()))):
+        time = _time(words, root, plain)
+        if time is None:
             return original
+        when, numbers = time
+        if comma and when != range(len(prefix.split())):
+            return original
+        if when == range(len(syllables)) and not question:
+            return Conversion('literal', plain, offsets, numbers, syllables)
         if comma:
             original = Conversion('literal', plain, offsets, {}, syllables)
         if when:
@@ -289,8 +336,9 @@ def convert(text: str, analyze: Analyze | None) -> Conversion:
         return original
     rule, body = match
     order = list(when) + [j for w in body for j in range(w.start, w.start + len(w.text.split()))]
+    numbers.update({w.start: DIGITS[w.key] for w in body if w.key in DIGITS and w.pos == 'M'
+                    and w.rel == 'det' and w.head > w.index
+                    and (not w.start or syllables[w.start-1].casefold() != 'thứ')})
     if order == offsets:
-        return original
-    numbers = {w.start: DIGITS[w.key] for w in body if w.key in DIGITS and w.pos == 'M'
-               and w.rel == 'det' and w.head > w.index}
+        return Conversion('literal', plain, offsets, numbers, syllables)
     return Conversion(rule, ' '.join(syllables[i] for i in order), order, numbers, syllables)

@@ -62,6 +62,22 @@ class GrammarTests(unittest.TestCase):
                    'Bây giờ bạn muốn cái gì', 'literal', '?')
         self.check('Bạn/N/2/sub mua/V/0/root cái/N/2/dob gì/P/3/nmod hôm_qua/N/2/tmp',
                    'hôm qua Bạn mua cái gì', 'question', '?')
+        self.check('Bạn/N/2/sub mua/V/0/root cái/Nc/2/dob nào/P/3/nmod', 'Bạn mua cái nào', 'literal', '?')
+        self.check('Bạn/N/2/sub mua/V/0/root cái/N/2/dob nào/P/3/nmod hôm_qua/N/2/tmp',
+                   'hôm qua Bạn mua cái nào', 'question', '?')
+        self.check('Bạn/N/2/sub chọn/V/0/root quyển/Nc/2/dob sách/N/3/nmod nào/P/3/nmod',
+                   'Bạn chọn quyển sách nào', 'literal', '?')
+        self.check('Bạn/N/2/sub thích/V/0/root màu/N/2/dob gì/P/3/nmod', 'Bạn màu thích gì', 'question', '?')
+
+    def test_question_about_a_date_keeps_the_object_and_time_separate(self):
+        for time, relation, head in [('ngày', 'nmod', 4), ('tuần', 'nmod', 3), ('hôm', 'tmp', 4)]:
+            with self.subTest(time=time):
+                self.check(f'Bạn/N/2/sub uống/V/0/root nước/N/2/dob {time}/N/3/{relation} nào/P/{head}/nmod',
+                           f'Bạn nước uống {time} nào', 'question', '?')
+        self.check('Bạn/N/2/sub mua/V/0/root vé/N/2/dob ngày/N/3/nmod nào/P/4/nmod',
+                   'Bạn mua vé ngày nào', 'literal', '?')
+        self.check('Bạn/N/2/sub mua/V/0/root sách/N/2/dob ngày/N/3/tmp nào/P/4/nmod',
+                   'Bạn mua sách ngày nào', 'literal')
 
     def test_time_first_from_each_position_keeps_original_syllable_indices(self):
         for tags, order in (
@@ -81,13 +97,82 @@ class GrammarTests(unittest.TestCase):
                       'chín/M/7/det quả/Nc/5/dob táo/N/7/nmod')
         result = grammar.convert('Hai ngày trước tôi mua chín quả táo', lambda _: words)
         self.assertEqual(result.gloss, 'Hai ngày trước tôi quả táo chín mua')
-        self.assertEqual(result.numbers, {5: '9'})
+        self.assertEqual(result.numbers, {0: '2', 5: '9'})
         self.check('Sáng/N/4/tmp nay/P/1/det tôi/P/4/sub uống/V/0/root nước/N/4/dob',
                    'Sáng nay tôi nước uống', 'object')
         self.check('Tôi/P/3/sub không/R/3/adv uống/V/0/root nước/N/3/dob tuần/N/4/nmod trước/A/4/nmod',
                    'tuần trước Tôi nước uống không', 'negative')
         self.check('Hôm_qua/N/3/tmp ai/P/3/sub uống/V/0/root nước/N/3/dob',
                    'Hôm qua nước uống ai', 'question', '?')
+
+    def test_temporal_digits_use_source_offsets_even_without_a_reorder(self):
+        for tags, numbers in (
+            ('Hai/M/2/det ngày/N/0/root trước/A/2/nmod', {0: '2'}),
+            ('Chín/M/2/det ngày/N/0/root trước/A/2/nmod', {0: '9'}),
+            ('Chín/M/2/det ngày/N/5/tmp trước/A/2/nmod tôi/P/5/sub đi/V/0/root', {0: '9'}),
+            ('Tôi/P/2/sub uống/V/0/root nước/N/2/dob hai/M/5/det năm/N/2/tmp trước/A/5/nmod', {3: '2'}),
+            ('Tôi/P/2/sub uống/V/0/root nước/N/2/dob lúc/N/2/tmp chín/M/6/det giờ/Nu/4/nmod', {4: '9'}),
+            ('Năm_ngoái/N/3/tmp tôi/P/3/sub uống/V/0/root nước/N/3/dob', {}),
+            ('tám/M/2/det giờ/Nu/0/root mười_lăm/N/2/nmod', {}),
+        ):
+            with self.subTest(tags=tags):
+                words = parse(tags)
+                text = ' '.join(w.text for w in words)
+                self.assertEqual(grammar.convert(text, lambda _: words).numbers, numbers)
+
+    @unittest.skipUnless(Path('.vsl/vncorenlp/VnCoreNLP-1.2.jar').exists(), 'Cần prepare-grammar')
+    def test_relative_counts_survive_parser_word_boundaries(self):
+        analyze = vncorenlp.load(Path('.vsl'))
+        counts = [('hai', '2'), ('năm', '5'), ('chín', '9')]
+        for (word, digit), unit in product(counts, ('ngày', 'tuần', 'tháng', 'năm')):
+            time = f'{word} {unit} trước'
+            for sentence, offset in ((f'{time} tôi uống nước', 0), (f'tôi {time} uống nước', 1),
+                                     (f'tôi uống nước {time}', 3)):
+                with self.subTest(sentence=sentence):
+                    result = grammar.convert(sentence, analyze)
+                    self.assertEqual((result.gloss, result.numbers), (f'{time} tôi nước uống', {offset: digit}))
+        result = grammar.convert('tôi không uống nước chín ngày trước', analyze)
+        self.assertEqual((result.gloss, result.numbers), ('chín ngày trước tôi nước uống không', {4: '9'}))
+        for s in ('tôi uống nước chín hôm qua', 'tôi uống nước chín ngày mai', 'tôi uống nước chín ngày trước đó',
+                  'tôi uống nước chín ngày trước hôm qua', 'tôi uống nước chín giờ', 'tôi mua vé ngày mai'):
+            with self.subTest(text=s):
+                self.assertEqual(grammar.convert(s, analyze).numbers, {})
+
+    def test_overlapping_count_needs_the_same_object_and_verb_in_the_new_parse(self):
+        sentence = 'Tôi uống nước chín ngày trước'
+        first = parse('Tôi/P/2/sub uống/V/0/root nước_chín/N/2/dob ngày_trước/N/3/nmod')
+        wrong = parse('Tôi/P/2/sub uống/V/0/root nước/N/2/tmp')
+        result = grammar.convert(sentence, lambda text: first if text == sentence else wrong)
+        self.assertEqual((result.rule, result.numbers), ('literal', {}))
+
+    def test_relative_week_keeps_the_whole_weekday_and_its_ordinal(self):
+        for suffix in ('thứ/N/3/nmod hai/M/6/det tuần/N/3/tmp trước/A/6/nmod',
+                       'thứ/N/3/nmod tư/M/4/det tuần/N/3/nmod trước/A/6/nmod',
+                       'thứ_bảy/N/3/nmod tuần/N/4/nmod trước/A/4/nmod',
+                       'chủ_nhật/N/3/nmod tuần/N/3/nmod trước/A/3/nmod'):
+            words = parse('Tôi/P/2/sub uống/V/0/root nước/N/2/dob ' + suffix)
+            day = ' '.join(w.text for w in words[3:])
+            with self.subTest(day=day):
+                result = grammar.convert(f'Tôi uống nước {day}', lambda _: words)
+                self.assertEqual((result.gloss, result.numbers), (f'{day} Tôi nước uống', {}))
+        self.check('Tôi/P/2/sub gặp/V/0/root người/N/2/dob thứ/N/3/nmod hai/M/4/det',
+                   'Tôi người thứ hai gặp', 'object')
+        for tags in ('Tôi/P/2/sub mua/V/0/root cuốn/Nc/2/dob sách/N/3/nmod thứ/N/3/nmod hai/M/7/det '
+                     'tuần/N/3/tmp trước/A/7/nmod',
+                     'Tôi/P/2/sub uống/V/0/root ly/N/2/dob nước/N/3/nmod thứ/N/3/nmod hai/M/7/det '
+                     'tuần/N/3/tmp trước/A/7/nmod'):
+            self.check(tags, ' '.join(w.text for w in parse(tags)), 'literal')
+
+    @unittest.skipUnless(Path('.vsl/vncorenlp/VnCoreNLP-1.2.jar').exists(), 'Cần prepare-grammar')
+    def test_weekdays_with_local_model(self):
+        analyze = vncorenlp.load(Path('.vsl'))
+        for day in ('thứ hai', 'thứ ba', 'thứ tư', 'thứ năm', 'thứ sáu', 'thứ bảy', 'chủ nhật'):
+            for week in ('tuần trước', 'tuần này', 'tuần sau'):
+                time = f'{day} {week}'
+                for text in (f'{time}, tôi uống nước', f'tôi {time} uống nước', f'tôi uống nước {time}'):
+                    with self.subTest(text=text):
+                        result = grammar.convert(text, analyze)
+                        self.assertEqual((result.gloss, result.numbers), (f'{time} tôi nước uống', {}))
 
     def test_time_does_not_split_a_noun_or_override_uncertainty(self):
         self.check('Tôi/P/2/sub nhớ/V/0/root hôm_qua/N/2/dob', 'Tôi hôm qua nhớ', 'object')
@@ -104,6 +189,29 @@ class GrammarTests(unittest.TestCase):
         ):
             with self.subTest(tags=tags):
                 self.check(tags, ' '.join(w.text for w in parse(tags)), 'literal')
+
+    def test_time_inside_a_name_does_not_block_a_real_time_or_negation(self):
+        self.check('Nguyễn_Thị_Mai/Np/3/sub không/R/3/adv uống/V/0/root nước/N/3/dob',
+                   'Nguyễn Thị Mai nước uống không', 'negative')
+        self.check('Nguyễn_Thị_Mai/Np/2/sub uống/V/0/root nước/N/2/dob hôm_qua/N/3/nmod',
+                   'hôm qua Nguyễn Thị Mai nước uống', 'object')
+        self.check('Hôm_qua/N/3/tmp tôi/P/3/sub gặp/V/0/root Thanh_Mai/Np/3/dob',
+                   'Hôm qua tôi Thanh Mai gặp', 'object')
+        self.check('Tôi/P/2/sub gặp/V/0/root Mai_Anh/Np/2/dob hôm_qua/N/2/tmp',
+                   'hôm qua Tôi Mai Anh gặp', 'object')
+
+    def test_dates_on_classifier_and_ticket_objects_stay_with_the_noun(self):
+        self.check('Tôi/P/2/sub muốn/V/0/root một/M/4/det tấm/Nc/2/dob vé/N/4/nmod ngày_mai/N/4/nmod',
+                   'Tôi tấm vé ngày mai một muốn', 'object')
+        self.check('Tôi/P/2/sub mua/V/0/root tấm/Nc/2/dob vé/N/3/nmod ngày_mai/N/3/nmod',
+                   'Tôi tấm vé ngày mai mua', 'object')
+        self.check('Tôi/P/2/sub mua/V/0/root vé/N/2/dob tàu/N/3/nmod ngày_mai/N/3/tmp',
+                   'Tôi mua vé tàu ngày mai', 'literal')
+        self.check('Tôi/P/2/sub đọc/V/0/root một/M/4/det tờ/Nc/2/dob báo/N/4/nmod hôm_qua/N/4/tmp',
+                   'Tôi đọc một tờ báo hôm qua', 'literal')
+        self.check('Ngày_mai/N/3/tmp tôi/P/3/sub mua/V/0/root vé/N/3/dob', 'Ngày mai tôi vé mua', 'object')
+        self.check('Tôi/P/2/sub mua/V/0/root hai/M/4/det cuốn/Nc/2/dob sách/N/4/nmod tuần/N/4/tmp trước/A/6/nmod',
+                   'tuần trước Tôi cuốn sách hai mua', 'object')
 
     def test_comma_must_end_the_entire_leading_time(self):
         words = parse('Hôm_qua/N/3/tmp tôi/P/3/sub uống/V/0/root nước/N/3/dob')
@@ -148,6 +256,21 @@ class GrammarTests(unittest.TestCase):
             'Tôi uống nước mỗi buổi sáng': 'mỗi buổi sáng tôi nước uống',
             'Tôi uống nước vào ngày mai': 'vào ngày mai tôi nước uống',
             'Tôi uống nước sáng hôm qua': 'sáng hôm qua tôi nước uống',
+            'Buổi sáng hôm qua, tôi uống nước.': 'buổi sáng hôm qua tôi nước uống',
+            'Tôi buổi sáng hôm qua không uống nước': 'buổi sáng hôm qua tôi nước uống không',
+            'Tôi uống nước buổi sáng hôm qua': 'buổi sáng hôm qua tôi nước uống',
+            'Tôi uống nước vào buổi tối hôm nay': 'vào buổi tối hôm nay tôi nước uống',
+            'Tôi uống nước buổi chiều ngày mai': 'buổi chiều ngày mai tôi nước uống',
+            'Tôi uống nước buổi trưa hôm kia': 'buổi trưa hôm kia tôi nước uống',
+            'Tôi uống nước sáng hôm kia': 'sáng hôm kia tôi nước uống',
+            'Buổi sáng hôm qua tôi uống nước hôm nay': 'buổi sáng hôm qua tôi uống nước hôm nay',
+            'Tôi uống nước hai tuần trước': 'hai tuần trước tôi nước uống',
+            'Tôi uống nước vào thứ hai tuần sau': 'vào thứ hai tuần sau tôi nước uống',
+            'Thứ Hai tuần trước, tôi không uống nước': 'thứ hai tuần trước tôi nước uống không',
+            'Tôi uống nước sáng thứ hai tuần trước': 'sáng thứ hai tuần trước tôi nước uống',
+            'Tôi uống nước hôm thứ hai tuần trước': 'hôm thứ hai tuần trước tôi nước uống',
+            'Tôi uống nước thứ 2 tuần trước': 'thứ 2 tuần trước tôi nước uống',
+            'Tôi uống nước thứ hai tháng trước': 'tôi uống nước thứ hai tháng trước',
             'Tôi uống nước từ hôm qua': 'tôi uống nước từ hôm qua',
             'Tôi đã mua hai quả táo hôm qua': 'hôm qua tôi quả táo hai mua',
             'Hôm qua bạn mua mấy quả táo?': 'hôm qua bạn táo mua mấy',
