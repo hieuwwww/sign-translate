@@ -2,7 +2,7 @@
 
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .rules import NEGATIONS
 from .vncorenlp import Analyze, Token
@@ -27,6 +27,7 @@ _TIME = re.compile(
     rf'(?P<clock>(?:lúc )?(?P<hour>{_COUNT}) giờ(?: {_DAYPART})?))(?!\S)')
 _DATED_NOUNS = {'vé', 'lịch', 'báo', 'tin', 'tin tức', 'bản tin', 'kế hoạch', 'thời tiết',
                 'bữa', 'lớp', 'lớp học', 'thông báo'}
+_ROLES = {'lớp trưởng', 'đội trưởng', 'trưởng nhóm', 'giáo viên', 'học sinh', 'bác sĩ'}
 _QUESTION_TIMES = {'giờ', 'lúc', 'khi', 'buổi', 'hôm', 'ngày', 'tuần', 'tháng', 'năm'}
 
 
@@ -102,23 +103,31 @@ def _nominal(words: list[_Word], root: _Word, question: bool) -> tuple[str, list
         return None
     if root.key != 'là' or root.pos != 'V':
         return None
-    left, right = words[:root.index-1], words[root.index:]
+    pivot = words.index(root)  # original dependency indices survive time extraction
+    left, right = words[:pivot], words[pivot+1:]
     if len(left) == 1 and left[0].key in {'bây giờ', 'hiện giờ'} and len(right) == 2 and right[1].key == 'giờ':
         if question and right[0].key == 'mấy':
             return 'question', [*left, right[1], right[0]]
         if not question and right[0].pos == 'M':
             return 'reduced', [*left, *right]
         return None
+    # Do not absorb a potential adjunct into a noun before _time checks its
+    # attachment. A date can itself be the subject ("Hôm nay là ngày gì?").
+    for span in (right, left if len(left) > 1 and not question else []):
+        if _TIME.search(' '.join(w.key if w.pos != 'Np' else '_' for w in span)):
+            return None
     # “là một học sinh”: indefinite article, not a request to count pupils.
     if (len(right) >= 2 and right[0].key == 'một' and right[0].rel == 'det'
             and right[0].head == right[1].index and right[1].pos == 'N'):
-        article, right = right[:1], right[1:]
+        article, right = [replace(right[0], pos='L')], right[1:]
     else:
         article = []
     if any(w.pos == 'M' for w in left + right):
         return None
     subject = _noun(left, root.index, 'sub')
     description = _noun(right, root.index, 'dob')
+    if len(right) == 1 and right[0].key in _ROLES and right[0].rel == 'vmod':
+        description = _noun(right, root.index, 'vmod')
     if not subject or not description:
         return None
     if not question:
@@ -248,6 +257,14 @@ def _predicate(words: list[_Word], root: _Word, question: bool) -> tuple[str, li
     # (10, 11, 16) differ from a verb acting on a counted object (3.6).
     if root.key == 'có' and not asked and not any(w.pos == 'M' or w.key == 'vài' for w in right):
         return 'reduced', [*subject, root, *obj]
+    # The parser reads “năm” as a year even in a grade label. Only correct
+    # the complete object; “lớp năm trước” and “lớp năm 2025” are ambiguous.
+    if root.key == 'học' and len(right) >= 2 and right[0].key == 'lớp' and right[1].key == 'năm':
+        grade = right[1]
+        if len(right) != 2 or grade.head != right[0].index or negatives or asked:
+            return None
+        if grade.pos == 'N' and grade.rel == 'nmod':
+            obj = [right[0], replace(grade, pos='M', rel='det')]
     if (root.key == 'học' and not negatives and obj and obj[0].key in {'lớp', 'môn'}
             and (not asked or asked[0].key in {'mấy', 'bao nhiêu'})
             and (len(obj) == 1 and asked or len(obj) == 2 and obj[1].pos == 'M')):
@@ -284,6 +301,12 @@ def _time_attachment(w: _Word, words: list[_Word], root: _Word) -> bool:
     # Both tmp and nmod can date a noun, including a classifier-headed
     # phrase (“tấm vé ngày mai”). “Vào ngày mai” marks an explicit adjunct.
     if parent.pos in NOUNS and w.key != 'vào':
+        if root.key == 'là':
+            # “lớp trưởng hôm nay” describes a role, unlike “lớp hôm nay”.
+            if parent.rel == 'sub':
+                return parent.pos == 'Np' or parent.key in {'tôi', 'bạn', 'chúng tôi', 'họ'}
+            role = ' '.join(t.key for t in words[root.index:w.index-1]).removeprefix('một ')
+            return w.rel in {'nmod', 'tmp'} and role in _ROLES
         for noun in words:
             if noun.key not in _DATED_NOUNS:
                 continue
@@ -365,8 +388,10 @@ def _timed_clause(words: list[_Word], root: _Word, when: range, syllables: list[
                   ending: str, analyze: Analyze) -> tuple[str, list[_Word]] | None:
     clause = [w for w in words if w.start >= when.stop or w.start + len(w.text.split()) <= when.start]
     aligned = any(w.start == when.start for w in words)
-    if (aligned and root in clause and root.pos == 'V' and root.key != 'là' and
+    if (aligned and root in clause and root.pos == 'V' and
             any(w.rel == 'sub' and w.head == root.index for w in clause)):
+        if root.key == 'là':
+            return _nominal(clause, root, ending == '?')
         return _predicate(clause, root, ending == '?')
 
     # The parser can hang the subject off the time (“tối qua tôi …”),
@@ -442,7 +467,7 @@ def convert(text: str, analyze: Analyze | None) -> Conversion:
         if w.key not in DIGITS or w.pos != 'M' or w.rel != 'det':
             continue
         previous = syllables[w.start-1].casefold() if w.start else ''
-        if previous == 'thứ' or (previous == 'là' and w.key == 'một'):
+        if previous == 'thứ':
             continue
         if w.head > w.index or (root.key == 'học' and previous == 'lớp' and w.head == w.index-1):
             numbers[w.start] = DIGITS[w.key]

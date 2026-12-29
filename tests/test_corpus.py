@@ -35,9 +35,14 @@ class CorpusTests(unittest.TestCase):
     def test_context_distinguishes_identity_grade_and_quantity(self):
         cases = [
             ('Tôi/P/2/sub là/V/0/root một/M/4/det học_sinh/N/2/dob', 'Tôi một học sinh', {}),
+            ('Bây_giờ/P/2/sub là/V/0/root một/M/4/det giờ/Nu/2/dob', 'Bây giờ một giờ', {3: '1'}),
+            ('Hiện_giờ/N/2/sub là/V/0/root một/M/4/det giờ/N/2/dob', 'Hiện giờ một giờ', {3: '1'}),
             ('Đó/P/3/sub không/R/3/adv phải/V/0/root lỗi/N/3/dob của/E/4/nmod tôi/P/5/pob',
              'Đó không phải lỗi của tôi', {}),
             ('Tôi/P/2/sub học/V/0/root lớp/N/2/dob chín/M/3/det', 'Tôi học lớp chín', {3: '9'}),
+            ('Tôi/P/2/sub học/V/0/root lớp/N/2/dob năm/N/3/nmod', 'Tôi học lớp năm', {3: '5'}),
+            ('Tôi/P/2/sub học/V/0/root lớp/N/2/dob năm/N/3/nmod trước/A/3/nmod', 'Tôi học lớp năm trước', {}),
+            ('Tôi/P/2/sub học/V/0/root lớp/N/2/dob năm/N/3/nmod 2025/M/4/det', 'Tôi học lớp năm 2025', {}),
             ('Trường/N/4/sub của/E/1/nmod tôi/P/2/pob có/V/0/root ba/M/6/det tầng/N/4/dob',
              'Trường tôi tầng ba', {4: '3'}),
         ]
@@ -46,6 +51,32 @@ class CorpusTests(unittest.TestCase):
                 words = parse(tags)
                 result = grammar.convert(' '.join(w.text for w in words), lambda _: words)
                 self.assertEqual((result.gloss, result.numbers), (gloss, numbers))
+
+    def test_grade_five_selects_the_digit_sign_instead_of_the_year(self):
+        words = parse('Bạn/N/2/sub học/V/0/root lớp/N/2/dob năm/N/3/nmod')
+        signs = {('S010', key): None for key in ('BẠN', 'HỌC', 'LỚP', '5', 'NĂM')}
+        result = compose.resolve('Bạn học lớp năm', {}, {}, signs, lambda _: words)
+        self.assertEqual([p['key'] for p in result['parts']], ['BẠN', 'HỌC', 'LỚP', '5'])
+
+    def test_role_time_precedes_the_subject_but_dates_can_belong_to_nouns(self):
+        cases = [
+            ('Tôi/P/2/sub là/V/0/root lớp/N/2/dob trưởng/N/3/nmod hôm_nay/N/3/nmod',
+             'hôm nay Tôi lớp trưởng', [4, 5, 0, 2, 3]),
+            ('Bạn/N/3/sub hôm_nay/N/1/nmod là/V/0/root giáo_viên/N/3/dob',
+             'hôm nay Bạn giáo viên', [1, 2, 0, 4, 5]),
+            ('Hôm_nay/N/3/tmp tôi/P/3/sub là/V/0/root đội_trưởng/N/3/vmod',
+             'Hôm nay tôi đội trưởng', [0, 1, 2, 4, 5]),
+            ('Đây/P/2/sub là/V/0/root lịch/N/2/dob hôm_nay/N/3/nmod',
+             'Đây là lịch hôm nay', [0, 1, 2, 3, 4]),
+            ('Đây/P/2/sub là/V/0/root báo_cáo/N/2/dob hôm_qua/N/3/nmod',
+             'Đây là báo cáo hôm qua', [0, 1, 2, 3, 4, 5]),
+            ('Mai/Np/2/sub là/V/0/root bạn/N/2/dob của/E/3/nmod tôi/P/4/pob', 'Mai bạn tôi', [0, 2, 4]),
+        ]
+        for tags, gloss, order in cases:
+            with self.subTest(tags=tags):
+                words = parse(tags)
+                result = grammar.convert(' '.join(w.text for w in words), lambda _: words)
+                self.assertEqual((result.gloss, result.order), (gloss, order))
 
     def test_whole_sign_outranks_omission_of_linking_verb(self):
         tokens = parse('Tôi/P/2/sub là/V/0/root giáo_viên/N/2/dob')
@@ -84,6 +115,16 @@ class CorpusTests(unittest.TestCase):
             'Bút của tôi': 'bút tôi', 'Tôi gặp bạn của tôi': 'tôi bạn tôi gặp',
             'Tôi không gặp bạn của bạn': 'tôi bạn bạn gặp không',
             'Bây giờ là mấy giờ?': 'bây giờ giờ mấy', 'Bây giờ là 7 giờ.': 'bây giờ 7 giờ',
+            'Bây giờ Nam là người lớn.': 'bây giờ nam người lớn',
+            'Hôm nay, tôi là lớp trưởng.': 'hôm nay tôi lớp trưởng',
+            'Tôi hôm nay là lớp trưởng': 'hôm nay tôi lớp trưởng',
+            'Tôi là lớp trưởng hôm nay': 'hôm nay tôi lớp trưởng',
+            'Tôi là đội trưởng hôm nay': 'hôm nay tôi đội trưởng',
+            'Tôi là lớp trưởng vào ngày mai': 'vào ngày mai tôi lớp trưởng',
+            'Tôi là lớp trưởng hôm qua hôm nay': 'tôi là lớp trưởng hôm qua hôm nay',
+            'Đây là vé ngày mai': 'đây là vé ngày mai',
+            'Tỉ giá hối đoái hôm nay là gì?': 'tỉ giá hối đoái hôm nay gì',
+            'Tên của tôi là Mai': 'tên tôi mai',
             '1 năm có mấy mùa?': '1 năm mùa mấy', 'Một tuần có bảy ngày.': 'một tuần ngày bảy',
             'Một ngày có bao nhiêu giờ?': 'một ngày giờ bao nhiêu',
             'Gia đình tôi có 3 người.': 'gia đình tôi người 3',
@@ -103,3 +144,11 @@ class CorpusTests(unittest.TestCase):
                 self.assertEqual(len(set(result.order)), len(result.order))
                 self.assertTrue(result.numbers.keys() <= set(result.order))
         self.assertEqual(grammar.convert('Một tuần có bảy ngày.', nlp).numbers, {0: '1', 3: '7'})
+        self.assertEqual(grammar.convert('Bây giờ là một giờ', nlp).numbers, {3: '1'})
+        self.assertEqual(grammar.convert('Tôi là một học sinh', nlp).numbers, {})
+        for text in ('Tôi học lớp năm', 'Bạn học lớp năm'):
+            result = grammar.convert(text, nlp)
+            self.assertEqual((result.gloss, result.numbers), (text, {3: '5'}))
+        for text in ('Tôi học năm năm', 'Tôi học lớp năm nay', 'Tôi học lớp năm trước', 'Tôi học lớp năm 2025'):
+            result = grammar.convert(text, nlp)
+            self.assertEqual((result.gloss, result.numbers), (text, {}))
