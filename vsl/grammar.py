@@ -54,6 +54,15 @@ def _noun(span: list[_Word], head: int, relation: str) -> list[_Word] | None:
     roots = [w for w in span if w.head == head and w.rel == relation and w.pos in NOUNS]
     if len(roots) != 1:
         return None
+    # A terminal possessive, not a free deletion of “của”. The owner must
+    # be one complete noun/pronoun, attached through this exact preposition.
+    if len(span) >= 3 and span[-2].key == 'của':
+        link, owner = span[-2:]
+        if (link.pos == 'E' and link.rel == 'nmod' and link.head == roots[0].index
+                and owner.rel == 'pob' and owner.head == link.index and owner.pos in {'N', 'Np', 'P'}
+                and owner.key not in WH | NEGATIONS and not any(w.pos == 'M' for w in span)):
+            base = _noun(span[:-2], head, relation)
+            return [*base, owner] if base else None
     inside = {w.index for w in span}
     for w in span:
         if w != roots[0] and (w.head not in inside or w.rel not in {'nmod', 'det', 'amod'}
@@ -71,6 +80,87 @@ def _noun(span: list[_Word], head: int, relation: str) -> list[_Word] | None:
     return span
 
 
+def _nominal(words: list[_Word], root: _Word, question: bool) -> tuple[str, list[_Word]] | None:
+    """Identity, possession and age (3.3, 3.7, 3.13; corpus 23, 77, 83, 2373)."""
+    if len(words) < 3 or any(w.key in NEGATIONS for w in words):
+        return None
+    asked = [w for w in words if w.key in WH]
+    if len(asked) != int(question):
+        return None
+    if root.pos in NOUNS:
+        count, unit = words[-2:]
+        if (unit.key == 'tuổi' and unit.head == root.index and unit.rel in {'nmod', 'prd'}
+                and count.head == unit.index and count.rel in {'nmod', 'det'}
+                and (count.key in {'mấy', 'bao nhiêu'} if question else count.pos == 'M')):
+            who = _noun(words[:-2], 0, 'root')
+            if who:
+                return 'question' if question else 'number', [*who, unit, count]
+        if not question and any(w.key == 'của' for w in words):
+            phrase = _noun(words, 0, 'root')
+            if phrase:
+                return 'reduced', phrase
+        return None
+    if root.key != 'là' or root.pos != 'V':
+        return None
+    left, right = words[:root.index-1], words[root.index:]
+    if len(left) == 1 and left[0].key in {'bây giờ', 'hiện giờ'} and len(right) == 2 and right[1].key == 'giờ':
+        if question and right[0].key == 'mấy':
+            return 'question', [*left, right[1], right[0]]
+        if not question and right[0].pos == 'M':
+            return 'reduced', [*left, *right]
+        return None
+    # “là một học sinh”: indefinite article, not a request to count pupils.
+    if (len(right) >= 2 and right[0].key == 'một' and right[0].rel == 'det'
+            and right[0].head == right[1].index and right[1].pos == 'N'):
+        article, right = right[:1], right[1:]
+    else:
+        article = []
+    if any(w.pos == 'M' for w in left + right):
+        return None
+    subject = _noun(left, root.index, 'sub')
+    description = _noun(right, root.index, 'dob')
+    if not subject or not description:
+        return None
+    if not question:
+        return 'reduced', [*subject, *article, *description]
+    if subject == asked and asked[0].key == 'ai':
+        return 'question', [*article, *description, *subject]
+    if description[-1] == asked[0] and asked[0].key in {'ai', 'gì', 'nào'}:
+        return 'question', [*subject, *article, *description]
+    return None
+
+
+def _quantity(words: list[_Word], root: _Word, question: bool) -> tuple[str, list[_Word]] | None:
+    """Whole → unit → amount. A calendar unit is not a time adjunct here."""
+    if root.key != 'có' or root.pos != 'V' or root.index != len(words) - 2 or root.index < 2:
+        return None
+    whole, amount, unit = words[:-3], words[-2], words[-1]
+    if (amount.head != unit.index or amount.rel not in {'det', 'nmod'} or unit.head != root.index
+            or unit.rel not in {'dob', 'tmp'} or unit.pos not in {'N', 'Nu'}
+            or any(w.key in NEGATIONS | WH for w in whole)):
+        return None
+    if question:
+        if amount.key not in {'mấy', 'bao nhiêu'}:
+            return None
+    elif amount.pos != 'M':
+        return None
+    calendar = {'năm': {'tháng', 'mùa', 'tuần', 'ngày'}, 'tháng': {'tuần', 'ngày'},
+                'tuần': {'ngày'}, 'ngày': {'giờ'}, 'giờ': {'phút'}, 'phút': {'giây'}}
+    if (len(whole) == 2 and whole[0].key in {'một', '1'} and whole[0].head == whole[1].index
+            and whole[1].head == root.index and whole[1].rel in {'sub', 'tmp'}
+            and unit.key in calendar.get(whole[1].key, set())):
+        subject = whole
+    elif ((whole[0].key in {'nhà', 'gia đình', 'lớp', 'lớp học'} and unit.key in {'người', 'học sinh'})
+          or (whole[0].key in {'nhà', 'trường', 'trường học', 'tòa nhà'} and unit.key == 'tầng')
+          or (whole[0].key == 'miền' and unit.key == 'mùa')):
+        subject = _noun(whole, root.index, 'sub')
+    else:
+        return None
+    if subject:
+        return 'question' if question else 'number', [*subject, unit, amount]
+    return None
+
+
 def _patterns(words: list[_Word], root: _Word, question: bool) -> tuple[str, list[_Word]] | None:
     """Context-bound reductions in table 3.13 and example 1, pp. 54–55."""
     keys = [w.key for w in words]
@@ -80,16 +170,16 @@ def _patterns(words: list[_Word], root: _Word, question: bool) -> tuple[str, lis
             return 'question', [words[0], words[1], words[3]]
         if not question and words[3].pos == 'Np':
             return 'reduced', [words[0], words[1], words[3]]
-    if (question and len(words) == 5 and keys[0] == 'một' and keys[1] in {'năm', 'tuần', 'tháng', 'ngày'}
-            and root == words[2] and keys[2:4] == ['có', 'mấy'] and words[4].pos == 'N'):
-        return 'question', [words[0], words[1], words[4], words[3]]
+    if root.key == 'có':
+        return _quantity(words, root, question)
+    if root.key == 'là' or root.pos in NOUNS:
+        nominal = _nominal(words, root, question)
+        if nominal:
+            return nominal
     if question:
         return None
     if len(words) == 3 and keys[1] == 'thì' and words[0].rel == 'sub' and root.pos == 'A' and root == words[2]:
         return 'reduced', [words[0], root]
-    if (len(words) == 3 and keys[2] == 'tuổi' and words[0].pos in NOUNS and words[1].pos == 'M'
-            and words[1].head == 3 and words[1].rel == 'det'):
-        return 'number', [words[0], words[2], words[1]]
     if (len(words) == 9 and words[0].pos in {'N', 'Np'} and keys[1:5] == ['nổi tiếng', 'là', 'tỉnh', 'có']
             and words[5].rel == 'dob' and words[6].pos == 'A' and keys[7] == 'nhất' and words[8].pos == 'Np'):
         return 'reduced', [*words[:2], *words[5:]]
@@ -110,7 +200,7 @@ def _predicate(words: list[_Word], root: _Word, question: bool) -> tuple[str, li
     if negatives:
         neg = negatives[0]
         if (not left or left[-1] != neg or neg.head != root.index or neg.rel != 'adv'
-                or neg.key not in {'không', 'chưa', 'chẳng'} or root.key == 'có'):
+                or neg.key not in {'không', 'chưa', 'chẳng'} or root.key in {'có', 'phải'}):
             return None
         left.pop()
     # “Vừa” carries recency: all 30 usable parallel rows with this marker retain it.
@@ -139,9 +229,13 @@ def _predicate(words: list[_Word], root: _Word, question: bool) -> tuple[str, li
     if subject is None or (not subject and not negatives):
         return None
     verbs = [root]
-    if (root.key == 'biết' and len(right) == 1 and right[0].pos == 'V'
+    if (len(right) == 1 and right[0].pos == 'V'
+            and (root.key == 'biết' or root.key == 'đi' and right[0].key in {'học', 'làm', 'chơi', 'bơi', 'du lịch'})
             and right[0].rel == 'vmod' and right[0].head == root.index):
         verbs.append(right.pop())
+    if (root.key in {'ở', 'đi', 'đến', 'về'} and not asked and not negatives and len(right) == 1
+            and right[0].rel == 'loc' and right[0].head == root.index and right[0].pos in {'N', 'Np'}):
+        return 'reduced', [*subject, root, *right]
     # In “biết bạn vui”, the parser can attach a second predicate as a
     # modifier of “bạn”. A count or classifier-led object is less ambiguous.
     if (root.key in {'biết', 'nghĩ', 'thấy', 'nghe', 'nói'} and right
@@ -150,6 +244,14 @@ def _predicate(words: list[_Word], root: _Word, question: bool) -> tuple[str, li
     obj = _noun(right, root.index, 'dob') if right else []
     if obj is None:
         return None
+    # Non-action possession (456, 547, 548) and a grade/course label
+    # (10, 11, 16) differ from a verb acting on a counted object (3.6).
+    if root.key == 'có' and not asked and not any(w.pos == 'M' or w.key == 'vài' for w in right):
+        return 'reduced', [*subject, root, *obj]
+    if (root.key == 'học' and not negatives and obj and obj[0].key in {'lớp', 'môn'}
+            and (not asked or asked[0].key in {'mấy', 'bao nhiêu'})
+            and (len(obj) == 1 and asked or len(obj) == 2 and obj[1].pos == 'M')):
+        return 'question' if asked else 'number', [*subject, root, *obj, *asked]
     # 3.7 drops “quả” in “mấy quả táo”. Nc alone can also denote a unit like “ly”.
     if (asked and asked[0].key in {'mấy', 'bao nhiêu'} and len(obj) >= 2
             and obj[0].pos == 'Nc' and obj[0].key in {'quả', 'cái', 'con', 'quyển'}):
@@ -336,9 +438,14 @@ def convert(text: str, analyze: Analyze | None) -> Conversion:
         return original
     rule, body = match
     order = list(when) + [j for w in body for j in range(w.start, w.start + len(w.text.split()))]
-    numbers.update({w.start: DIGITS[w.key] for w in body if w.key in DIGITS and w.pos == 'M'
-                    and w.rel == 'det' and w.head > w.index
-                    and (not w.start or syllables[w.start-1].casefold() != 'thứ')})
+    for w in body:
+        if w.key not in DIGITS or w.pos != 'M' or w.rel != 'det':
+            continue
+        previous = syllables[w.start-1].casefold() if w.start else ''
+        if previous == 'thứ' or (previous == 'là' and w.key == 'một'):
+            continue
+        if w.head > w.index or (root.key == 'học' and previous == 'lớp' and w.head == w.index-1):
+            numbers[w.start] = DIGITS[w.key]
     if order == offsets:
         return Conversion('literal', plain, offsets, numbers, syllables)
     return Conversion(rule, ' '.join(syllables[i] for i in order), order, numbers, syllables)
