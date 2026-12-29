@@ -2,7 +2,8 @@
 
 import unicodedata
 
-from . import catalog, qipedc
+from . import catalog, grammar, qipedc
+from .vncorenlp import Analyze
 
 MAX_PARTS = 12
 # Attested ViSign labels, not a general Vietnamese grammar. Negative order:
@@ -24,8 +25,32 @@ def variant(text: str, group: list[dict], media: dict) -> dict | None:
                key=lambda e: (e['region'] != 'B', e['word'] != text, e['id']))
 
 
-def resolve(text: str, entries: dict, media: dict, index: dict) -> dict:
+def _order(spans: list[tuple[range, dict]], conversion: grammar.Conversion) -> tuple[list[dict], str]:
+    """Project the syllable order onto whole signs chosen in the original sentence."""
+    original = [part for _, part in spans]
+    if conversion.rule == 'literal':
+        return original, 'literal'
+
+    ranks = {offset: rank for rank, offset in enumerate(conversion.order)}
+    ordered = []
+    for span, part in spans:
+        positions = [ranks[i] for i in span if i in ranks]
+        if not positions:  # Contextual reduction, e.g. “đã” in “Tôi đã uống nước”.
+            continue
+        # A multi-syllable sign is indivisible. Never remove half of it or
+        # insert a different sign inside it, even if the parser split it up.
+        if len(positions) != len(span) or max(positions) - min(positions) + 1 != len(span):
+            return original, 'literal'
+        ordered.append((min(positions), part))
+    parts = [part for _, part in sorted(ordered)]
+    if not parts or parts == original:
+        return original, 'literal'
+    return parts, conversion.rule
+
+
+def resolve(text: str, entries: dict, media: dict, index: dict, analyze: Analyze | None = None) -> dict:
     clean = ' '.join(unicodedata.normalize('NFC', text).replace('_', ' ').split())
+    conversion = grammar.convert(clean, analyze)
     # catalog.key strips a final period from each candidate span. Check boundaries first.
     declarative = not any(c in clean.removesuffix('.') for c in '.?!;:,…')
     if clean.endswith(('.', '?', '!')):
@@ -43,7 +68,9 @@ def resolve(text: str, entries: dict, media: dict, index: dict) -> dict:
         options = []
         for end in range(min(n, start + 9), start, -1):  # longest pinned label
             word = ' '.join(tokens[start:end])
-            key = catalog.key(word)
+            # A verified cardinal can share its spelling with an unrelated
+            # dictionary sign (e.g. “chín” = ripe). Keep full phrases intact.
+            key = conversion.numbers.get(start, catalog.key(word)) if end == start + 1 else catalog.key(word)
             choices = signs.get(key)
             entry = variant(word, [e for e in entries.get(key, []) if phrase(e)], media)
             if choices:
@@ -56,10 +83,11 @@ def resolve(text: str, entries: dict, media: dict, index: dict) -> dict:
             else:
                 continue
             missing, count, suffix = best[end]
-            options.append((missing + (end - start if 'missing' in part else 0), count + 1, [part, *suffix]))
+            options.append((missing + (end - start if 'missing' in part else 0), count + 1,
+                            [(range(start, end), part), *suffix]))
         best[start] = min(options, key=lambda opt: opt[:2])
 
-    parts = best[0][2]
+    parts, rule = _order(best[0][2], conversion)
     missing = [p['missing'] for p in parts if 'missing' in p]
     if missing or not parts:
         return dict(parts=[], missing=missing or [text], rule=None)
@@ -70,8 +98,8 @@ def resolve(text: str, entries: dict, media: dict, index: dict) -> dict:
         if choices:
             signer = min(common or choices, key=lambda s: (s != 'S010', s))
             part.update(signer=signer, key=choices[signer])
-    rule = 'literal'
-    if (declarative and len(parts) == 3 and parts[0]['label'] in SUBJECTS and
+    # Offline B5 compatibility only. An uncertain parse must stay literal.
+    if (analyze is None and declarative and len(parts) == 3 and parts[0]['label'] in SUBJECTS and
             parts[1]['label'] == 'KHÔNG' and parts[2]['label'] in VERBS and 'key' in parts[2]):
         parts[1], parts[2] = parts[2], parts[1]
         rule = 'negative'

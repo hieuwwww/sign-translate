@@ -2,19 +2,20 @@
 
 Nhập **xin lỗi** rồi nhấn **Dịch**. App mở **Pose** trước và tải nền **Video** của chính lần ký đó. Bấm **Tạm dừng** khi tay đang chuyển động rồi đổi qua lại để so sánh cùng thời điểm. Đổi cách xem giữ tốc độ và trạng thái phát. Mỗi vòng giữ khung cuối khoảng **0,5 giây** ở mọi tốc độ, cả khi xem tệp riêng hoặc video từ điển. Bấm **Tạm dừng** trong khoảng nghỉ để xem lâu hơn, **Phát** để bắt đầu vòng mới.
 
-Thử **Tôi không uống.** để xem `TÔI → UỐNG → KHÔNG`. Đây là bản ghép thử từ ba ký hiệu rời, chưa duyệt nghĩa. Khi không có video trọn câu, app chỉ phát pose. Với **ông bà** hoặc **cấp cứu**, app mở cặp Pose và Video nếu đã [nhập mẫu QIPEDC](DOCKER.md#nhập-pose-qipedc-và-lập-chỉ-mục-webcam). Nếu chưa có cặp, chọn **Xem video QIPEDC** để xem qua mạng.
+Thử **Tôi không uống nước.** để xem `TÔI → NƯỚC → UỐNG → KHÔNG` sau khi [bật VnCoreNLP](DOCKER.md#ngữ-pháp-và-vncorenlp-cục-bộ). Đây là bản ghép thử từ bốn ký hiệu rời, chưa duyệt nghĩa. Khi không có video trọn câu, app chỉ phát pose. Với **ông bà** hoặc **cấp cứu**, app mở cặp Pose và Video nếu đã [nhập mẫu QIPEDC](DOCKER.md#nhập-pose-qipedc-và-lập-chỉ-mục-webcam). Nếu chưa có cặp, chọn **Xem video QIPEDC** để xem qua mạng.
 
 Muốn tìm từ theo động tác? Bấm **Đổi chiều** (⇄), **Bật camera** và cho phép dùng webcam. Khi thấy khung xương, bấm **Bắt đầu ký**, ký một từ rồi bấm **Kết thúc** trong 8 giây. Xem lại mẫu trước khi chọn một gợi ý. Đây là tìm từ theo chuyển động, chưa dịch câu liên tục hay đo độ chính xác trên người mới.
 
 ## Mở app
 
-[Dựng lần đầu bằng Docker Compose](DOCKER.md#1-lấy-mã-và-dựng-lần-đầu) để tải dữ liệu và tạo từ điển. Nếu đã có từ điển pose B2, nâng lên B5 tại gốc repo:
+[Dựng lần đầu bằng Docker Compose](DOCKER.md#1-lấy-mã-và-dựng-lần-đầu) để tải dữ liệu và tạo từ điển. Nếu đã có từ điển pose B2 trở lên, cập nhật tại gốc repo:
 
 ```bash
 export VSL_UID="$(id -u)" VSL_GID="$(id -g)"
 docker compose build frontend vsl
 docker compose run --rm vsl prepare-qipedc  # bỏ qua nếu đã có danh mục B3
-docker compose run --rm vsl prepare-motion  # dùng được với ViSign trước khi nhập QIPEDC
+docker compose run --rm vsl prepare-motion  # bỏ qua nếu đã lập chỉ mục v2 cho kho hiện tại
+docker compose run --rm vsl prepare-grammar
 docker compose up -d --wait api frontend
 ```
 
@@ -27,6 +28,9 @@ Chọn **Tốc độ** cạnh **Phát / Tạm dừng**. Mặc định **0,75×**
 | Mắt tôi bị đau. | `MẮT → TÔI → ĐAU` · S010 · 65 khung, 30 fps |
 | Tôi không biết. | `TÔI → BIẾT → KHÔNG` · S010 |
 | Tôi không uống. | `TÔI → UỐNG → KHÔNG` · S010 · 110 khung, 30 fps |
+| Tôi không uống nước. | `TÔI → NƯỚC → UỐNG → KHÔNG` · S010 · ghép theo bảng 3.8 |
+| Ai uống nước? | `NƯỚC → UỐNG → AI` · ghép theo bảng 3.7 |
+| Hai quả táo | `QUẢ TÁO → 2` · cần cặp QIPEDC của `quả táo` và `2` |
 | Tôi không uống? | `TÔI → KHÔNG → UỐNG` · theo thứ tự nhập |
 | Cái nào là của bạn? | `CÁI → BẠN` · S010_1 |
 | Tôi biết, tôi biết. | `TÔI → BIẾT → TÔI → BIẾT` · S010 |
@@ -45,7 +49,9 @@ Trong đó **94 đầu vào một clip** dùng 84 bản quay, giữ đủ thời
 
 App ưu tiên bản quay đã duyệt, câu và nhãn ViSign rồi nguyên mục QIPEDC. Với 10 nhãn có hai người ký, tra riêng ưu tiên `S010`; câu có sẵn dùng đúng người ký của corpus. Nếu thiếu pose đã chọn, app báo lỗi. Với câu mới, app tìm các cụm phủ đủ chữ, giữ từ lặp và báo phần thiếu. Khi ghép, ứng dụng tự chọn một bản khả dụng cho mỗi cụm, ưu tiên ViSign rồi mã B. Không coi hai mã có cùng chữ là bằng chứng cùng nghĩa hoặc cùng người ký.
 
-Quy tắc thử chỉ đưa **không** ra cuối câu kể ba thành phần với đại từ, `không` đứng riêng và một số động từ ViSign. Câu hỏi, nhiều phủ định và câu khác như **Tôi không bơi** sẽ xem từng từ theo thứ tự tiếng Việt nếu đủ mẫu. [Chi tiết phạm vi và bằng chứng](docs/superpowers/specs/2026-12-28-vsl-compose-webcam-design.md). Các lệnh CLI `lookup` và `pose` vẫn dành cho mẫu có sẵn.
+**Ngữ pháp cho câu mới:** VnCoreNLP tách từ, gắn nhãn và tìm quan hệ giữa các từ ngay trên máy. Bộ chuyển đổi dựa trên [năm nhóm quy tắc của Nguyễn Thị Bích Điệp](docs/superpowers/specs/2026-12-28-vsl-grammar-design.md): số đếm sau danh từ, động từ trước phủ định, bổ ngữ trước động từ, từ hỏi ở cuối và phủ định cuối câu. Có rút gọn theo ngữ cảnh, chẳng hạn `Khế thì chua` → `Khế chua`. Giữ cụm có sẵn như `không có`. Với câu hỏi nên nhập dấu `?`. Nếu cấu trúc chưa rõ hoặc việc đảo sẽ cắt đôi ký hiệu, app ghi **Xem từng từ · Theo thứ tự tiếng Việt**. Thiếu mẫu thì app nêu phần thiếu.
+
+Để thử riêng ngữ pháp ngay cả khi thiếu pose, chạy `docker compose run --rm vsl gloss 'Cường không ăn táo.'`. Lệnh `gloss` cho trật tự dự kiến trước khi tra kho. `lookup` và `pose` vẫn dành cho mẫu có sẵn.
 
 ## Tra câu và xuất MP4 bằng CLI
 

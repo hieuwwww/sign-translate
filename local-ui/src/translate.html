@@ -97,7 +97,7 @@
             } @else if (meta.kind === 'dictionary') {
               <span>QIPEDC · {{ meta.entry }} · {{ meta.region ? 'Miền Bắc (mã B)' : 'Không ghi vùng' }}</span>
             } @else if (meta.kind === 'composed') {
-              <span>{{ meta.rule === 'negative' ? 'Bản ghép thử · Chưa duyệt nghĩa' : 'Xem từng từ · Theo thứ tự tiếng Việt' }}</span>
+              <span>{{ meta.rule && meta.rule !== 'literal' ? 'Bản ghép thử · Chưa duyệt nghĩa' : 'Xem từng từ · Theo thứ tự tiếng Việt' }}</span>
               <span>{{ sources() }}{{ !meta.signer ? ' · Có thể khác người ký' : '' }}</span>
             } @else {
               <span>ViSign · {{ meta.signer }} · Bản xem thử{{ meta.coverage?.face === 0 ? ' · Thiếu nét mặt' : '' }}</span>

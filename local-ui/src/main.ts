@@ -12,7 +12,7 @@ interface Metadata {
   kind: 'sentence' | 'label' | 'continuous' | 'dictionary' | 'composed';
   entry?: string;
   region?: string | null;
-  rule?: 'negative' | 'literal';
+  rule?: 'negative' | 'object' | 'number' | 'question' | 'reduced' | 'literal';
   parts?: {source: string; label: string; id?: string; signer?: string; region: string | null}[];
   video_id?: string;
   coverage?: {face: number};
@@ -59,7 +59,7 @@ function initialSpeed(): number {
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
 })
 class TranslateComponent implements OnDestroy {
-  readonly examples = ['Mắt tôi bị đau.', 'Tôi không biết.', 'Tôi không uống.', 'Cái nào là của bạn?', 'Bác sĩ', 'ông bà', 'cấp cứu'];
+  readonly examples = ['Mắt tôi bị đau.', 'Tôi không biết.', 'Tôi không uống nước.', 'Cái nào là của bạn?', 'Bác sĩ', 'ông bà', 'cấp cứu'];
   readonly text = signal('');
   readonly reverse = signal(false);
   readonly preview = signal<Preview | null>(null);

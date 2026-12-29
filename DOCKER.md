@@ -19,6 +19,7 @@ docker compose run --rm vsl prepare
 docker compose run --rm vsl prepare-poses
 docker compose run --rm vsl prepare-qipedc
 docker compose run --rm vsl prepare-motion
+docker compose run --rm vsl prepare-grammar
 ```
 
 `git submodule status` phải có một dòng `frontend` bắt đầu bằng khoảng trắng và mã `928d49ffe223fccedca64162851d4951b9152ecc`, không có dấu `-` hoặc `+`.
@@ -28,6 +29,24 @@ docker compose run --rm vsl prepare-motion
 `prepare-qipedc` chỉ lấy danh mục từ QIPEDC và lưu `.vsl/qipedc/index.json`. Kết quả mong đợi: `total=4362`, `selected=3293`, `labels=3275`. Nếu nguồn thay đổi nội dung đã ghim, lệnh sẽ dừng và giữ bản cũ. Để chuẩn bị ngoại tuyến, đặt bản JSON gốc đúng phiên bản tại `.vsl/ban-sao.json` rồi chạy `docker compose run --rm vsl prepare-qipedc --source .vsl/ban-sao.json`. Thao tác này không đọc bảng Excel, không tải video hay ảnh.
 
 Tạo `.vsl/` bằng tài khoản hiện tại. Lặp lại lệnh `export` trong mỗi shell nếu UID/GID khác `1000:1000`. Đặt đầu ra bên trong `.vsl/` để giữ tệp sau khi container thoát. Dùng `docker compose --progress plain build frontend vsl` để xem chi tiết khi tải gói lần đầu. Nếu đã có hai image và bản sao `.vsl/Vie10k.txt`, `.vsl/lexicon/` cùng `.vsl/qipedc/index.json` đúng phiên bản, có thể đi thẳng tới mục 2 kể cả trên máy không có MP4 hoặc chỉ mục ZIP.
+
+### Ngữ pháp và VnCoreNLP cục bộ
+
+Nếu đã có kho B5, chỉ cần dựng lại `frontend` và `vsl`, chạy `docker compose run --rm vsl prepare-grammar` rồi `docker compose up -d --wait --force-recreate api frontend`. Lệnh chuẩn bị tải [VnCoreNLP 1.2](https://github.com/vncorenlp/VnCoreNLP/tree/62bbc58fe5d113c898eae112656be97dcf50b3a0), giấy phép, mô hình và hai tệp cây cú pháp vào `.vsl/vncorenlp/`, kiểm SHA-256 và dùng lại tệp đúng. Có thể chép cả thư mục này sang máy ngoại tuyến. API nạp một bộ `wseg,pos,parse` trong tiến trình Python qua JPype và Java 21 của `jdk4py` (heap tối đa 2 GiB). Khi dịch không cần mạng hay cổng Java riêng.
+
+Thử riêng chuyển đổi văn bản, không phụ thuộc kho pose:
+
+```bash
+docker compose run --rm vsl gloss 'Tôi không uống nước.'
+# Hoặc trên máy Linux, tại gốc dự án:
+uv sync --locked --python 3.11
+.venv/bin/python -m vsl prepare-grammar
+.venv/bin/python -m vsl gloss 'Cường ăn mấy quả táo?'
+```
+
+Kết quả lần lượt là `Tôi nước uống không` và `Cường táo ăn mấy`. Để kiểm tra **API đang chạy**, dùng yêu cầu `compose` ở mục 2: `labels` phải là `TÔI, NƯỚC, UỐNG, KHÔNG`. Nếu thiếu mô hình hoặc không nạp được, API vẫn tra mẫu và dùng quy tắc phủ định ba cụm của B5. Kiểm `docker compose logs api`, chạy lại `prepare-grammar` và `docker compose restart api`. Khi phân tích không khớp toàn câu, giữ thứ tự nhập. Giới hạn phân tích là 48 tiếng, một câu đơn; giữ cả dấu hỏi cuối câu khi nhập.
+
+**Đối chiếu nguồn:** năm nhóm luật đang chạy bám theo bảng 3.4–3.8, ví dụ bảng 3.13 và trang 54–55 [luận án](VSL-DIC/uftai-ve-tai-day30075.pdf). `syntax.json` ghi các cặp cấu trúc trích từ [kho 10.000 cặp](https://github.com/BichDiep/Parallel-Corpus-Vie-VSL/tree/f57558c3fa79ced8a961cba825157c573fd4c74d), kèm số dòng từ 1. Có 82 cặp có cây rỗng, 8.039 cặp cấu trúc khác nhau, 474 cấu trúc nguồn có nhiều đích và 142 dòng thay đổi số lần xuất hiện của các từ phủ định. Đây là dữ liệu đối chiếu; không tự động áp dụng các mẫu đó như 8.025 luật gốc. Ví dụ dòng 1.461 mất `không`, dòng 2.873 có thứ tự khác bảng 3.8.
 
 ### Nhập pose QIPEDC và lập chỉ mục webcam
 
@@ -87,7 +106,7 @@ curl --fail -sS -D - -H 'Content-Type: application/json' \
 curl --fail -sS -D - -H 'Content-Type: application/json' -H 'X-VSL-Playback: paired' \
   --data '{"text":"xin lỗi"}' http://127.0.0.1:8080/api/translate -o /dev/null
 curl --fail -sS -D - -H 'Content-Type: application/json' -H 'X-VSL-Playback: compose' \
-  --data '{"text":"Tôi không uống."}' http://127.0.0.1:8080/api/translate -o /dev/null
+  --data '{"text":"Tôi không uống nước."}' http://127.0.0.1:8080/api/translate -o /dev/null
 curl --fail -sS -H 'Content-Type: application/json' \
   --data '{"text":"ÔNG_BÀ"}' http://127.0.0.1:8080/api/dictionary
 ```
@@ -98,7 +117,7 @@ Khi nạp danh mục, nếu MP4 đóng góp thiếu hoặc sai mã kiểm tra, A
 
 `POST /api/dictionary` trả `200` với `source: "QIPEDC"` và `entries` (ở đây có `D0151B`, `region: "B"`). `region: null` là không ghi vùng. Danh sách rỗng nghĩa là không khớp nguyên mục; `422` là sai đầu vào, `503` là chưa có danh mục hợp lệ. Giao diện tra thêm nguyên văn khi `/api/translate` trả `404 not_found` hoặc phát được pose. Lỗi QIPEDC không chặn pose. Câu bị chặn, lỗi dịch vụ hay lỗi giải mã không chuyển sang nguồn khác.
 
-Với `X-VSL-Playback: compose` (giao diện B5), API giữ các ưu tiên của `paired`, bổ sung cặp từ điển (`kind: dictionary`), rồi mới thử ghép (`kind: composed`, `parts`, `rule`). `rule: negative` là phủ định thử nghiệm; `literal` là xem từng từ theo thứ tự nhập. Câu ghép mới giữ thời lượng từng mẫu, căn vai ở 30 fps và thêm bốn khung chuyển tiếp mỗi chỗ nối. `/api/dictionary` cùng tiêu đề trả `paired` theo mã. Gửi thêm `X-VSL-Entry: W01122` khi dịch `đặc biệt` để chọn đúng bản này. Mã phải thuộc mục đang tra.
+Với `X-VSL-Playback: compose`, API giữ các ưu tiên của `paired`, bổ sung cặp từ điển (`kind: dictionary`), rồi mới thử ghép (`kind: composed`). `parts` và `labels` theo đúng thứ tự phát. `rule` ghi phép chuyển chính: `negative` (phủ định cuối), `object` (bổ ngữ trước động từ), `number` (số đếm), `question` (từ hỏi), `reduced` (rút gọn) hoặc `literal` (theo thứ tự nhập). Câu ghép mới giữ thời lượng từng mẫu, căn vai ở 30 fps và thêm bốn khung chuyển tiếp mỗi chỗ nối. `/api/dictionary` cùng tiêu đề trả `paired` theo mã. Gửi thêm `X-VSL-Entry: W01122` khi dịch `đặc biệt` để chọn đúng bản này. Mã phải thuộc mục đang tra.
 
 ### Tra một từ qua webcam
 

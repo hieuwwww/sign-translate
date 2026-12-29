@@ -17,7 +17,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import assets, catalog, compose, lexicon, motion, pairs, pose, qipedc, qmedia, video
+from . import assets, catalog, compose, lexicon, motion, pairs, pose, qipedc, qmedia, video, vncorenlp
 
 
 class Translation(BaseModel):
@@ -123,8 +123,9 @@ def dictionary_clips(root: Path, entries: dict) -> dict[str, Clip]:
     return clips
 
 
-def compose_response(root: Path, text: str, entries: dict, media: dict, index: dict) -> Response:
-    result = compose.resolve(text, entries, media, index)
+def compose_response(root: Path, text: str, entries: dict, media: dict, index: dict,
+                     analyze: vncorenlp.Analyze | None = None) -> Response:
+    result = compose.resolve(text, entries, media, index, analyze)
     parts = result['parts']
     if result['missing']:
         missing = ', '.join(dict.fromkeys(result['missing']))
@@ -187,6 +188,7 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
     singles = visign_clips(root, index)
     media = dictionary_clips(root, entries or {}) if rows else {}
     candidates, values = motion.load(root, singles if rows else {}, media, entries or {})
+    analyze = vncorenlp.load(root)
     try:
         contributions, videos = contributed_clips(root, rows)
     except (OSError, ValueError, KeyError, TypeError):
@@ -297,7 +299,7 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
                         kind='dictionary', status='preview', entry=entry['id'], region=entry['region'],
                         signer='', labels=[entry['word']], attribution='Từ điển QIPEDC · ' + qipedc.DICTIONARY))
             with workers:
-                return compose_response(root, body.text, entries, media, index)
+                return compose_response(root, body.text, entries, media, index, analyze)
         if status == 'not_found':
             return error(404, status, 'Chưa có mẫu cho nội dung này. Hãy thử một câu mẫu hoặc một từ.')
         signer = match['signer']

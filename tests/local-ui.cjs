@@ -659,6 +659,24 @@ async function testComposition(page) {
   assert.equal(await pose.count(), 1);
   await page.waitForFunction(() => document.querySelector('pose-viewer')?.currentTime > 0.1);
   assert.equal(await page.locator('video').count(), 0);
+  for (const [text, rule, order] of [
+    ['tôi không uống nước', 'negative', 'TÔI → NƯỚC → UỐNG → KHÔNG'],
+    ['Tôi không uống sữa.', 'negative', 'TÔI → SỮA → UỐNG → KHÔNG'],
+    ['Tôi uống nước.', 'object', 'TÔI → NƯỚC → UỐNG'],
+    ['Ai uống nước?', 'question', 'NƯỚC → UỐNG → AI'],
+    ['Hai quả táo', 'number', 'QUẢ TÁO → 2'],
+  ]) {
+    const response = await submit(text);
+    assert.equal(response.status(), 200, text);
+    assert.equal(JSON.parse(response.headers()['x-vsl-metadata']).rule, rule, text);
+    await caption.getByText(order, {exact: true}).waitFor();
+    assert.match(await caption.innerText(), /Bản ghép thử · Chưa duyệt nghĩa/);
+    await page.waitForFunction(() => document.querySelector('pose-viewer')?.currentTime > 0.1);
+    assert.equal(await page.locator('video').count(), 0);
+  }
+  await submit('Tôi không có nước.');
+  await caption.getByText('TÔI → KHÔNG CÓ → NƯỚC', {exact: true}).waitFor();
+  assert.match(await caption.innerText(), /Theo thứ tự tiếng Việt/);
   await submit('tôi không uống?');
   await caption.getByText(/Theo thứ tự tiếng Việt/).waitFor();
   await submit('tôi uống XYZ');
