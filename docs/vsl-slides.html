@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tiếng Việt và ngôn ngữ ký hiệu Việt Nam · Báo cáo thử nghiệm</title>
+<style>
+  :root {
+    --paper: #fffdf8; --ink: #2d241e; --muted: #685b51; --line: #d7ccc1;
+    --orange: #a64309; --teal: #006b64; --mist: #e2f0eb; --sand: #f4ece2;
+    font: min(1vw, max(9px, (100dvh - 44px) / 54))/1.38 system-ui, sans-serif;
+    color: var(--ink); background: var(--paper); font-variant-numeric: tabular-nums;
+  }
+  * { box-sizing: border-box; }
+  body, h1, h2, h3, p, figure, ol, ul { margin: 0; }
+  body.ready { height: 100dvh; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+  main { overflow: auto; }
+  section {
+    max-width: 100rem; min-height: 100%; margin: auto; padding: 3.15rem 5.8rem 2.7rem;
+    display: flex; flex-direction: column; gap: 1.6rem; font-size: 1.85rem;
+  }
+  .ready section:not(.active), body:not(.ready) nav { display: none; }
+  body:not(.ready) section { min-height: 90vh; border-bottom: 1px solid var(--line); }
+  h1, h2, h3 { text-wrap: balance; line-height: 1.14; }
+  h1 { font-size: 5.3rem; text-wrap: auto; letter-spacing: -.045em; }
+  h1 .green { display: block; }
+  h2 { font-size: 3.7rem; letter-spacing: -.035em; }
+  h3 { font-size: 2.15rem; letter-spacing: -.015em; }
+  p { text-wrap: pretty; }
+  strong, b { font-weight: 700; } b, .green { color: var(--teal); }
+  .accent { color: var(--orange); }
+  .chapter, .label { font-weight: 680; font-size: 1.36rem; letter-spacing: .025em; }
+  .chapter { display: flex; align-items: center; gap: 1rem; color: var(--orange); }
+  .chapter::before { content: ''; width: 3rem; border-top: .3rem solid; }
+  header h2 { margin-top: .85rem; }
+  .center { margin-block: auto; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 4rem; }
+  .split > *, .line > * { min-width: 0; }
+  .lead { font-size: 2.32rem; line-height: 1.36; text-wrap: balance; }
+  .label, figcaption, .note, .caption { color: var(--muted); }
+  .note, figcaption, .caption { font-size: 1.43rem; line-height: 1.45; }
+  .note { border-top: 1px solid var(--line); padding-top: 1rem; }
+  .stack > * + * { margin-top: 1.65rem; }
+  .line { display: grid; grid-template-columns: 1fr 2fr; gap: 2rem; align-items: baseline; padding: 1.55rem 0; }
+  .line + .line { border-top: 1px solid var(--line); }
+  .line p + p, .line h3 + p, h3 + p, figcaption { margin-top: .55rem; }
+  .big { display: block; font-size: 5.5rem; line-height: 1.06; font-weight: 750; letter-spacing: -.04em; }
+  .huge { font-size: 8.2rem; }
+  .gloss { letter-spacing: .018em; font-size: 2.35rem; line-height: 1.45; color: var(--teal); font-weight: 720; }
+  svg { display: block; width: 100%; overflow: visible; }
+  svg text { font-family: inherit; fill: currentColor; }
+  .cover { grid-template-columns: 1.16fr 1fr; gap: 1rem; }
+  .cover p { font-size: 2rem; max-width: 39rem; margin-top: 2rem; }
+  .cover svg { max-height: 36rem; }
+  .byline { display: flex; justify-content: space-between; gap: 1rem; }
+  .route { grid-template-columns: 2fr 3fr; padding-block: 2rem; }
+  .route h3 { font-size: 2.55rem; }
+  .route .label { margin-top: .8rem; }
+  .order { width: 93%; margin-inline: auto; text-align: center; }
+  .order svg { font-size: 32px; font-weight: 600; }
+  .order figcaption { margin-top: 1.4rem; }
+  .steps { padding: 0; list-style: none; counter-reset: step; }
+  .steps li { counter-increment: step; padding: 1.25rem 0 1.25rem 4.2rem; position: relative; }
+  .steps li + li { border-top: 1px solid var(--line); }
+  .steps li::before { content: counter(step, decimal-leading-zero); position: absolute; left: 0; top: 1.28rem; font-weight: 680; color: var(--orange); }
+  .steps li p { margin-top: .42rem; font-size: 1.65rem; }
+  .funnel { display: grid; gap: 1.15rem; }
+  .funnel p { padding: .5rem 0 .5rem 1.8rem; border-left: .4rem solid var(--line); }
+  .funnel p:last-child { border-color: var(--teal); }
+  .funnel .big { font-size: 3.65rem; margin-bottom: .35rem; }
+  table { width: 100%; border-collapse: collapse; text-align: left; font-size: 1.76rem; }
+  th, td { padding: 1.12rem 1.25rem 1.12rem 0; border-bottom: 1px solid var(--line); }
+  th { font-size: 1.37rem; font-weight: 650; color: var(--muted); }
+  th:last-child, td:last-child { padding-right: 0; }
+  tr:last-child td { border: 0; }
+  .rules td:nth-child(2) { font-weight: 680; color: var(--teal); }
+  .rules td:last-child { font-size: 1.52rem; }
+  .compare { grid-template-columns: 1fr 1.25fr; }
+  .bar { display: grid; grid-template-columns: 6rem 1fr 6.8rem; gap: 1.35rem; align-items: center; }
+  .bar strong { font-size: 2.15rem; text-align: right; }
+  .track { background: var(--sand); display: block; height: 1.4rem; }
+  .track span { height: 100%; display: block; background: currentColor; }
+  .totals { display: flex; align-items: baseline; gap: 1.2rem; }
+  .totals .big { font-size: 4.5rem; }
+  .equation { display: flex; gap: 1.5rem; align-items: center; margin-bottom: 2.4rem; }
+  .equation > span { flex: 1; font-size: 1.65rem; }
+  .equation > strong { font-size: 2.7rem; color: var(--muted); }
+  .face { grid-template-columns: 2fr 3fr; }
+  .face svg { max-height: 26rem; }
+  .plot { display: grid; grid-template-columns: 14rem 1fr 7rem; gap: 1rem; align-items: center; }
+  .ticks { display: grid; grid-template-columns: repeat(9,1fr); gap: .68rem; font-size: 1.4rem; text-align: center; }
+  .ticks i { display: grid; place-content: center; height: 4.25rem; background: var(--mist); color: var(--teal); }
+  .ticks i::after { content: ''; width: 1rem; height: 1rem; background: currentColor; border-radius: 50%; }
+  .miss i { background: var(--sand); color: var(--muted); }
+  .miss i::after { height: .2rem; border-radius: 0; }
+  .plot strong { text-align: right; font-size: 2.35rem; }
+  .observed { display: flex; gap: 3rem; margin-top: 2rem; }
+  .observed p { flex: 1; }
+  .timeline { margin-bottom: .75rem; }
+  .timeline ~ .line { padding-block: .92rem; }
+  .timeline svg { font-size: 25px; font-weight: 700; }
+  .example { border-left: .42rem solid var(--teal); padding-left: 2.3rem; }
+  .example .lead { font-weight: 670; font-size: 2.9rem; }
+  .sources { list-style: none; padding: 0; font-size: 1.59rem; }
+  .sources li { padding-block: max(8px, .61rem); }
+  .sources li + li { border-top: 1px solid var(--line); }
+  a { color: var(--teal); text-decoration-thickness: 1px; text-underline-offset: .18em; }
+  a:hover { color: var(--orange); }
+  nav { border-top: 1px solid var(--line); position: relative; }
+  #progress { position: absolute; left: 0; top: -2px; height: 3px; background: var(--teal); }
+  .tools { margin: auto; max-width: 100rem; padding: .55rem 5.8rem; display: flex; gap: .65rem; align-items: center;
+    font-weight: 600; font-size: clamp(15px, 1.2rem, 24px); }
+  button, select { color: inherit; font: inherit; border: 0; cursor: pointer; background: none; min-height: 44px; min-width: 44px; border-radius: 2em; padding: .5em .92em; }
+  select { flex: 0 1 32rem; width: 30%; text-overflow: ellipsis; padding-inline-start: 0; border-radius: 0; }
+  option { font-size: 16px; }
+  .tools span { margin-left: auto; white-space: nowrap; padding-inline: .65em; }
+  button:hover:not(:disabled) { background: var(--sand); }
+  button:disabled { cursor: default; color: #9a928b; }
+  button.arrow { font-size: 1.5em; padding: 0 .55em; line-height: 1; }
+  #next:enabled { background: var(--teal); color: white; }
+  #next:enabled:hover { background: #004e48; }
+  :focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
+  dialog { width: min(92vw, 38em); background: var(--paper); color: inherit; font-size: clamp(17px, 1.6rem, 30px); border: none; border-radius: .6em; padding: 1.65em; }
+  dialog::backdrop { background: #251d16a3; }
+  dialog h2 { font-size: 1.38em; }
+  dialog p { margin-top: 1em; line-height: 1.55; }
+  dialog .caption { font-size: .85em; }
+  dialog button { float: right; background: var(--sand); margin-top: 1em; }
+  @media screen and (prefers-reduced-motion: no-preference) {
+    #progress { transition: width 160ms ease-out; }
+    .ready .active > .center { animation: arrive 180ms ease-out; }
+    @keyframes arrive { from { opacity: .45; transform: translateY(5px); } }
+  }
+  @media screen and (max-width: 760px), screen and (max-aspect-ratio: 1/1) {
+    :root { font-size: clamp(9.5px, 2.45vw, 14px); }
+    section { padding: 2.4rem 2rem 2rem; gap: 2rem; font-size: 1.72rem; }
+    h1 { font-size: clamp(3rem, 10.3vw, 4rem); } h2 { font-size: 2.95rem; } h3 { font-size: 2.04rem; }
+    .chapter { font-size: 1.4rem; } .chapter::before { width: 2rem; }
+    .split, .line { grid-template-columns: 1fr; gap: 1.5rem; }
+    .line { gap: .8rem; } .route h3 { font-size: 2.2rem; }
+    .cover svg { max-height: 32vh; } .face svg { max-height: 22vh; }
+    .cover p, .lead, .gloss { font-size: 2rem; }
+    .byline, .observed { flex-direction: column; gap: 1rem; }
+    .order { width: 100%; } .order svg { font-size: 38px; }
+    .steps li { padding-left: 3.35rem; }
+    .big, .huge { font-size: 4.2rem; }
+    .funnel .big { font-size: 2.85rem; }
+    table { font-size: 1.54rem; } th, td { padding: .9rem .6rem .9rem 0; }
+    .rules td:last-child, th { font-size: 1.33rem; }
+    .bar { grid-template-columns: 5rem 1fr 6rem; gap: 1rem; }
+    .bar strong { font-size: 1.92rem; }
+    .equation { display: grid; grid-template-columns: auto 1fr; gap: .9rem; }
+    .equation span { display: flex; align-items: baseline; gap: 1rem; grid-column: 2; }
+    .equation .big { font-size: 2.9rem; } .equation > strong { font-size: 2rem; }
+    .plot { grid-template-columns: 1fr auto; gap: .55rem .8rem; }
+    .ticks { grid-column: 1/-1; gap: .35rem; } .ticks i { height: 3.3rem; }
+    .plot strong { font-size: 1.8rem; } .plot .total { display: none; }
+    .plot .before { grid-area: 3 / 2; } .plot .after { grid-area: 5 / 2; }
+    .timeline svg { font-size: 32px; } .example .lead { font-size: 2.3rem; }
+    .tools { gap: 2px; padding: .4rem .6rem; }
+    .tools span, .tools button { padding-inline: .4em; }
+    .tools select { flex: 1; min-width: 3.5rem; }
+    #full { display: none; }
+  }
+  @page { size: 1280px 720px; margin: 0; }
+  @media print {
+    :root { font-size: 12.8px; print-color-adjust: exact; }
+    body.ready, main { display: block; height: auto; overflow: visible; }
+    nav, dialog, dialog::backdrop { display: none !important; }
+    section, .ready section:not(.active) { display: flex; height: 719px; min-height: 0; break-inside: avoid; }
+    section + section { break-before: page; }
+  }
+</style>
+</head>
+<body>
+<main aria-label="Báo cáo thử nghiệm dịch hai chiều">
+  <section>
+    <p class="chapter">Báo cáo thử nghiệm · 29/12/2026</p>
+    <div class="center split cover">
+      <div>
+        <h1>Tiếng Việt và <span class="green">ngôn ngữ ký hiệu Việt Nam</span></h1>
+        <p>Từ quy tắc sắp xếp câu đến cách nhận ra bàn tay khi ký “Mẹ”.</p>
+      </div>
+      <svg viewBox="0 0 440 435" role="img" aria-label="Minh họa 21 điểm khớp trên một bàn tay mở, từ cổ tay tới năm đầu ngón. Đây không phải ký hiệu Mẹ.">
+        <ellipse cx="217" cy="233" rx="195" ry="184" fill="var(--mist)"/>
+        <path d="M174 414 C173 366 135 339 103 308 L36 239 Q14 217 29 207 Q42 198 62 209 L124 250 Q136 251 131 225 L103 80 Q102 59 120 60 Q134 60 140 78 L175 198 Q179 210 184 198 L177 36 Q177 14 195 13 Q213 12 215 36 L229 191 Q233 205 237 192 L263 51 Q268 33 286 36 Q304 41 300 65 L278 211 Q276 228 288 218 L344 113 Q355 93 371 101 Q386 108 379 126 L335 239 C323 274 321 302 295 335 Q272 364 276 414" fill="var(--paper)" stroke="var(--ink)" stroke-width="3.6" stroke-linecap="round"/>
+        <g fill="none" stroke="var(--teal)" stroke-width="4.5" stroke-linejoin="round">
+          <path d="M224 369 153 216 139 151 127 107 120 78 M224 369 282 244 320 190 345 149 363 119 M153 216 207 203 256 215 282 244 M207 203 201 123 198 70 195 32 M256 215 267 148 275 99 281 55"/>
+          <path d="M224 369 153 314 115 273 73 241 40 220" stroke="var(--orange)"/>
+        </g>
+        <g fill="var(--teal)" stroke="var(--paper)" stroke-width="2.5">
+          <circle cx="153" cy="216" r="8"/><circle cx="139" cy="151" r="7"/><circle cx="127" cy="107" r="7"/><circle cx="120" cy="78" r="8"/>
+          <circle cx="207" cy="203" r="8"/><circle cx="201" cy="123" r="7"/><circle cx="198" cy="70" r="7"/><circle cx="195" cy="32" r="8"/>
+          <circle cx="256" cy="215" r="8"/><circle cx="267" cy="148" r="7"/><circle cx="275" cy="99" r="7"/><circle cx="281" cy="55" r="8"/>
+          <circle cx="282" cy="244" r="8"/><circle cx="320" cy="190" r="7"/><circle cx="345" cy="149" r="7"/><circle cx="363" cy="119" r="8"/>
+          <g fill="var(--orange)"><circle cx="224" cy="369" r="10"/><circle cx="153" cy="314" r="8"/><circle cx="115" cy="273" r="7"/><circle cx="73" cy="241" r="7"/><circle cx="40" cy="220" r="8"/></g>
+        </g>
+        <path d="M235 369 H329" stroke="var(--orange)" stroke-width="2"/>
+        <text x="338" y="376" font-size="20" font-weight="600">Cổ tay</text>
+      </svg>
+    </div>
+    <p class="note byline"><span>Ưu tiên miền Bắc · Mốc thử nghiệm: Thái Nguyên</span><span>Sơ đồ 21 điểm bàn tay [7]</span></p>
+    <template>VSL là cách viết tắt của ngôn ngữ ký hiệu Việt Nam. Mục tiêu hôm nay là cho thấy hai chiều đang làm được gì, dùng hai ví dụ “Tôi uống nước hôm qua” và “Mẹ”. Hình bàn tay chỉ minh họa cách đánh dấu khớp.</template>
+  </section>
+
+  <section>
+    <header><p class="chapter">Phạm vi hiện tại</p><h2>Hai chiều dịch đang ở đâu?</h2></header>
+    <div class="center">
+      <div class="line route">
+        <div><h3>Tiếng Việt → VSL</h3><p class="label">Đã có bản ghép thử</p></div>
+        <div><p>“Tôi uống nước hôm qua.”</p><p class="gloss">HÔM QUA → TÔI → NƯỚC → UỐNG</p><p class="caption">Hệ thống xếp lại nhãn rồi ghép chuyển động nếu có đủ mẫu.</p></div>
+      </div>
+      <div class="line route">
+        <div><h3>VSL → Tiếng Việt</h3><p class="label">Đã gợi ý từng động tác</p></div>
+        <div><p>Người dùng ký một từ trước webcam rồi bấm kết thúc.</p><p class="gloss">“Mẹ”</p><p class="caption">Hệ thống gợi ý tối đa ba từ để người dùng chọn.</p></div>
+      </div>
+    </div>
+    <p class="note"><strong>Dịch câu ký liên tục: chưa triển khai.</strong> Hiện người dùng tự đánh dấu đầu và cuối mỗi đoạn.</p>
+    <template>Chữ in hoa là nhãn ký hiệu, hay gloss. Chúng giúp kiểm tra thứ tự nhưng không ghi đủ chuyển động, hướng nhìn hay biểu cảm. Hai chiều không phải phép đảo ngược của nhau.</template>
+  </section>
+
+  <section>
+    <header><p class="chapter">Tiếng Việt → VSL · Thứ tự câu</p><h2>Vì sao “nước” đứng trước “uống”?</h2></header>
+    <figure class="center order">
+      <svg viewBox="0 0 1000 253" role="img" aria-label="Tôi uống nước hôm qua chuyển thành Hôm qua, tôi, nước, uống. Thời gian lên đầu, bổ ngữ đứng trước động từ.">
+        <g text-anchor="middle"><text x="120" y="34">Tôi</text><text x="376" y="34">uống</text><text x="620" y="34">nước</text><text x="868" y="34" class="accent">hôm qua</text></g>
+        <g fill="none" stroke-width="5" stroke-linecap="round">
+          <path d="M120 63 C120 133 376 115 376 185 M620 63 V185" stroke="var(--teal)"/>
+          <path d="M376 63 C376 140 868 105 868 185" stroke="var(--paper)" stroke-width="13"/>
+          <path d="M376 63 C376 140 868 105 868 185" stroke="var(--teal)"/>
+          <path d="M868 63 C868 149 120 100 120 185" stroke="var(--paper)" stroke-width="13"/>
+          <path d="M868 63 C868 149 120 100 120 185" stroke="var(--orange)"/>
+        </g>
+        <g fill="var(--teal)"><circle cx="120" cy="63" r="7"/><circle cx="376" cy="63" r="7"/><circle cx="620" cy="63" r="7"/><circle cx="868" cy="63" r="7" fill="var(--orange)"/>
+          <path d="M365 178 h22 l-11 15z M609 178 h22 l-11 15z M857 178 h22 l-11 15z"/><path fill="var(--orange)" d="M109 178 h22 l-11 15z"/></g>
+        <g text-anchor="middle" font-weight="750" class="green"><text x="120" y="237" class="accent">HÔM QUA</text><text x="376" y="237">TÔI</text><text x="620" y="237">NƯỚC</text><text x="868" y="237">UỐNG</text></g>
+      </svg>
+      <figcaption>Bảng 3.6 trong luận án [2] đặt bổ ngữ trước động từ trong cấu trúc này.<br>Đưa thời gian lên đầu là quy ước riêng của bản thử nghiệm.</figcaption>
+    </figure>
+    <p class="note"><strong>Thử cả ba vị trí của “hôm qua”:</strong> đầu, giữa và cuối câu đều cho cùng bản ghép 150 khung hình.</p>
+    <template>Thử lần lượt “Hôm qua, tôi uống nước”, “Tôi hôm qua uống nước” và “Tôi uống nước hôm qua”. Cả ba cho cùng dữ liệu chuyển động. Với “Tôi không uống nước”, hệ thống giữ phủ định ở cuối: TÔI → NƯỚC → UỐNG → KHÔNG, theo bảng 3.8 [2].</template>
+  </section>
+
+  <section>
+    <header><p class="chapter">Khai thác ngữ liệu · Vie10k và VSL10k [3] [4]</p><h2>Tìm quy tắc chung từ 10.000 cặp câu</h2></header>
+    <div class="center split">
+      <ol class="steps">
+        <li><strong>Phân tích tiếng Việt</strong><p>VnCoreNLP xác định cụm từ, từ loại và quan hệ giữa các từ.</p></li>
+        <li><strong>Đối chiếu với chuỗi nhãn</strong><p>Ghi thứ tự, từ lược và dòng nguồn. Tách riêng câu mơ hồ hoặc mất phủ định.</p></li>
+        <li><strong>Kiểm tra từng nhóm</strong><p>So với luận án [2] và thử câu mới trước khi bật luật có điều kiện.</p></li>
+      </ol>
+      <div class="funnel">
+        <p><strong class="big">5.479</strong>nhóm có ít nhất một cách chuyển</p>
+        <p><strong class="big">409</strong>nhóm có nhiều câu nguồn, cùng cách chuyển và không có dòng bị loại</p>
+        <p><b class="big">251</b>nhóm trong số đó có thay đổi thứ tự hoặc lược từ</p>
+      </div>
+    </div>
+    <p class="note">Các nhóm chỉ là ứng viên. Có tới <strong>165 nhóm</strong> đưa ra nhiều cách chuyển khác nhau cho cùng một cấu trúc.</p>
+    <template>Mỗi cấu trúc giữ lại từ khóa như “có”, “là”, “của” và các quan hệ phụ thuộc. Hai câu chỉ khác danh từ có thể cùng một nhóm. Không suy ra luật khi phải đoán vị trí từ lặp, cắt đôi cụm hay bỏ phủ định. Đây là lần khai thác lại, chưa đối chiếu được với bộ luật gốc.</template>
+  </section>
+
+  <section>
+    <header><p class="chapter">Luật mới · Ví dụ đối chiếu [3] [4]</p><h2>Khi nào có thể lược từ “có”?</h2></header>
+    <table class="center rules" aria-label="Các cách chuyển khác nhau theo ngữ cảnh">
+      <thead><tr><th>Câu tiếng Việt</th><th>Thứ tự nhãn sau xử lý</th><th>Điều kiện</th></tr></thead>
+      <tbody>
+        <tr><td>Gia đình tôi <strong>có</strong> 3 người.</td><td>Gia đình tôi người 3</td><td>Nêu số lượng</td></tr>
+        <tr><td>Tôi <strong>có</strong> ước mơ.</td><td>Tôi có ước mơ</td><td>Nêu điều mình có</td></tr>
+        <tr><td>Ai là lớp trưởng?</td><td>Lớp trưởng ai</td><td>Hỏi danh tính</td></tr>
+        <tr><td>Tên ký hiệu của bạn là gì?</td><td>Tên ký hiệu bạn gì</td><td>Quan hệ sở hữu</td></tr>
+        <tr><td>Tôi sẽ không đi học.</td><td>Tôi đi học không</td><td>Giữ phủ định</td></tr>
+      </tbody>
+    </table>
+    <p class="note">Dòng 64, 456, 23, 77 và 1.489. Đây là kết quả xếp nhãn; để phát được còn cần đủ mẫu chuyển động.</p>
+    <template>Không xóa mọi chữ “có” hay “là”. Chỉ rút gọn nếu cây phân tích thỏa điều kiện. Các nhóm khác đã thử gồm tuổi, lịch, số lớp và môn học. Với nhiều mệnh đề, mốc thời gian xung đột hoặc cây không khớp đầu vào, ưu tiên giữ câu gốc.</template>
+  </section>
+
+  <section>
+    <header><p class="chapter">Kết quả · Cùng 10.000 dòng đối chiếu [3] [4]</p><h2>Thêm 187 câu khớp chuỗi nhãn tham chiếu</h2></header>
+    <div class="center split compare">
+      <div class="stack">
+        <div><b class="big huge">+1,87</b><p class="lead">điểm phần trăm</p></div>
+        <p>Không có câu nào đang khớp chuyển thành lệch trong lần so sánh này.</p>
+      </div>
+      <div class="stack">
+        <div class="bar"><span>Trước</span><span class="track" aria-hidden="true"><span style="width:26.06%"></span></span><strong>2.606</strong></div>
+        <div class="bar green"><span>Sau</span><span class="track" aria-hidden="true"><span style="width:27.93%"></span></span><strong>2.793</strong></div>
+        <p class="caption">Mỗi thanh biểu diễn 10.000 câu. So khớp sau khi chuẩn hóa chữ hoa, khoảng trắng và dấu câu.</p>
+        <p><strong>7.207 câu vẫn lệch.</strong> Trong đó, 6.582 câu có bản tham chiếu lược bớt từ so với câu tiếng Việt.</p>
+      </div>
+    </div>
+    <p class="note"><strong>Giới hạn:</strong> ngữ liệu này cũng được dùng để tìm luật. Tỷ lệ khớp không đo độ chính xác dịch VSL trên câu mới.</p>
+    <template>So bản 1df21e0 với 35121d7. Có 9.151 dòng giữ nguyên và 849 dòng đi qua các nhóm xử lý khác; 287 trong 849 dòng này khớp đích. Tổng 2.793 tính cả trường hợp giữ nguyên đã khớp. Một số cách lược trong ngữ liệu mâu thuẫn với luận án nên không lấy số khớp làm tiêu chí duy nhất.</template>
+  </section>
+
+  <section>
+    <header><p class="chapter">Phát kết quả · Kho thử nghiệm cục bộ</p><h2>Từ nhãn đến chuyển động</h2></header>
+    <div class="center split">
+      <div class="stack">
+        <div><div class="totals"><b class="big">3.289</b><span>/ 3.293 mã</span></div><p>QIPEDC có cặp video và dữ liệu tư thế (pose) dùng được [6].</p></div>
+        <p class="caption">Mỗi pose được trích từ chính video phát kèm. Bốn mã chưa thấy tay nên chưa đưa vào sử dụng.</p>
+      </div>
+      <ol class="steps">
+        <li><strong>Ưu tiên mẫu có sẵn</strong><p>Tra cả câu và cụm trước khi ghép. “Đọc sách” có một ký hiệu riêng.</p></li>
+        <li><strong>Ghép nếu phủ đủ câu</strong><p>Chọn ít đoạn, ưu tiên cùng người ký. Nếu thiếu mẫu, báo rõ phần còn thiếu.</p></li>
+        <li><strong>Ghi rõ mức kiểm chứng</strong><p>Câu ghép chỉ có pose, mang nhãn “Bản ghép thử · Chưa duyệt nghĩa”.</p></li>
+      </ol>
+    </div>
+    <p class="note">ViSign-V1 [5] cung cấp mẫu đối chiếu tại Thái Nguyên. Không mặc định mọi mẫu QIPEDC đều thuộc vùng này.</p>
+    <template>Chuyển sang video để đối chiếu khi có mẫu gốc. “Hôm qua tôi uống nước” là bản ghép, không phải video quay liền câu. Cần người dùng VSL đánh giá nghĩa, nhịp chuyển và nét mặt, nhất là với nguồn thiếu điểm mặt.</template>
+  </section>
+
+  <section>
+    <header><p class="chapter">VSL → Tiếng Việt · Đã triển khai</p><h2>Webcam gợi ý một động tác như thế nào?</h2></header>
+    <div class="center">
+      <div class="equation" aria-label="Hai vai cộng hai bàn tay, mỗi tay 21 điểm, bằng 44 điểm mỗi khung">
+        <span><b class="big">2</b>điểm vai</span><strong>+</strong><span><b class="big">21</b>điểm tay trái</span><strong>+</strong><span><b class="big">21</b>điểm tay phải</span><strong>=</strong><span><b class="big accent">44</b>điểm mỗi khung</span>
+      </div>
+      <div class="line"><h3>Trong trình duyệt</h3><p>Người dùng chọn đoạn ký. MediaPipe tìm các điểm trên cơ thể và bàn tay [1] [7]. Ảnh webcam ở lại trình duyệt.</p></div>
+      <div class="line"><h3>Trên máy cục bộ</h3><p>API nhận tọa độ, độ tin cậy và thời gian. Hệ thống lấy hai vai làm mốc, chuẩn hóa về 24 bước rồi so với <b>2.689 mẫu</b>.</p></div>
+    </div>
+    <p class="note">Nếu thấy đủ chuyển động và có mẫu đủ gần, hệ thống trả tối đa ba gợi ý. Khoảng cách đến mẫu không phải xác suất đúng.</p>
+    <template>Trong 2.700 mẫu đủ điều kiện ban đầu, 11 mẫu không trích được đặc trưng dùng để so khớp. Người ký nên để hai vai trong khung và ký trọn động tác. Vị trí cổ tay và hình dạng các ngón đều ảnh hưởng kết quả.</template>
+  </section>
+
+  <section>
+    <header><p class="chapter">Trường hợp “Mẹ” · Hai lỗi riêng biệt</p><h2>Thấy cổ tay nhưng mất bàn tay</h2></header>
+    <div class="center split face">
+      <figure>
+        <svg viewBox="0 0 360 305" role="img" aria-label="Sơ đồ vùng má: điểm cổ tay vẫn có trong mô hình cơ thể, còn các điểm trên ngón tay bị mất.">
+          <ellipse cx="174" cy="149" rx="142" ry="140" fill="var(--mist)"/>
+          <g fill="var(--paper)" stroke="var(--ink)" stroke-width="3" stroke-linecap="round">
+            <path d="M40 271 Q55 237 129 230 L139 194 L205 194 L216 230 Q282 234 304 271"/>
+            <path d="M101 108 C90 0 249 -4 244 108 L238 154 Q228 199 174 216 Q117 203 107 154 Z"/>
+            <path d="M129 109 q12 -7 24 0 M192 109 q12 -7 24 0 M174 118 l-5 22 9 0 M158 166 q16 8 33 0" fill="none"/>
+            <path d="M43 282 L99 181 L132 199 L100 287"/>
+          </g>
+          <g fill="none" stroke="var(--orange)" stroke-width="3" stroke-linejoin="round" stroke-dasharray="5 4">
+            <path d="M101 183 L79 134 Q75 120 86 123 L95 140 L79 82 Q78 73 86 77 L105 123 L96 62 Q97 51 104 58 L121 119 L117 68 Q117 58 125 64 L136 126 L139 90 Q143 79 149 90 L151 150 Q153 172 130 198 Z"/>
+            <path d="M111 190 L94 145 M111 190 L111 133 L133 132 L143 142 Z"/>
+          </g>
+          <circle cx="112" cy="190" r="8" fill="var(--teal)" stroke="var(--paper)" stroke-width="2"/>
+          <path d="M112 190 67 202 H8" fill="none" stroke="var(--teal)" stroke-width="2"/>
+          <text x="7" y="225" class="green" font-size="17" font-weight="700">Cổ tay</text>
+        </svg>
+        <figcaption>Minh họa vùng mất điểm khi ảnh bị mờ.</figcaption>
+      </figure>
+      <div class="stack">
+        <div><h3>1. Mẫu có sẵn nhưng bị bỏ sót</h3><p>Nhãn “má (giống: mẹ)” bị bộ lọc loại [6]. Đã thêm tên tra cứu <b>mẹ · W02110</b>, giữ riêng <strong>má · W02144</strong> chỉ bộ phận mặt.</p></div>
+        <div><h3>2. Mất điểm khi tay sát má</h3><p>Ở bản làm mờ, Holistic vẫn định vị được cổ tay bằng mô hình cơ thể nhưng không trả đủ 21 điểm bàn tay.</p></div>
+      </div>
+    </div>
+    <p class="note">Chưa tách được ảnh hưởng riêng của hướng bàn tay song song với màn hình. Phép thử dưới đây thay đổi độ nét của ảnh.</p>
+    <template>Ngay cả khi tay hiện rõ, hệ thống cũ cũng không thể gợi ý “mẹ” vì mẫu thiếu trong chỉ mục. Sau khi sửa nhãn, bản gốc lên hạng đầu nhưng bản làm mờ vẫn mất tay. Hai lỗi này cần hai cách sửa khác nhau.</template>
+  </section>
+
+  <section>
+    <header><p class="chapter">Thử nghiệm phát hiện tay · W02110 [6]</p><h2>Đã tìm lại tay ở cả 9 khung hình bị mờ</h2></header>
+    <div class="center">
+      <div class="plot">
+        <span class="label">Khung hình</span>
+        <div class="ticks"><span>42</span><span>44</span><span>46</span><span>48</span><span>50</span><span>52</span><span>54</span><span>56</span><span>58</span></div>
+        <span class="label total">Thấy tay</span>
+        <span>Holistic [1]</span>
+        <div class="ticks miss" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <strong class="before">0/9</strong>
+        <span>Thêm Hands [7]</span>
+        <div class="ticks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <strong class="after green">9/9</strong>
+      </div>
+      <div class="observed">
+        <p><strong>Khi nào dò thêm?</strong><br>Khi cổ tay ở gần mặt mà Holistic không thấy bàn tay. Hands tìm lại trên chính khung hình đó.</p>
+        <p><strong>Gán cho tay nào?</strong><br>So vị trí với cổ tay trái và phải. Chỉ bổ sung khi khớp một bên, giữ nguyên tay đã thấy.</p>
+      </div>
+    </div>
+    <p class="note">Phát lại cùng một video ở 640 × 360, làm mờ 1,35 px. Mỗi chấm là một khung có đủ 21 điểm đúng bên, cổ tay ở vùng má.</p>
+    <template>Cửa sổ đo khoảng 1,4–2,0 giây, lấy một trong hai khung hình liên tiếp. Cả Holistic nhẹ lẫn bản đầy đủ đều bỏ sót 9 khung mờ này. Holistic dùng vị trí cơ thể để chọn vùng tay; Hands có bộ tìm lòng bàn tay trên toàn ảnh. Nếu Hands không tải được, Holistic vẫn chạy.</template>
+  </section>
+
+  <section>
+    <header><p class="chapter">Đối chứng · Phát lại một mẫu đã có trong kho</p><h2>Thấy tay chưa chắc nhận đúng từ</h2></header>
+    <div class="center stack">
+      <table aria-label="Số khung tìm thấy tay trước và sau khi dò bổ sung, và từ xếp đầu sau sửa">
+        <thead><tr><th>Cảnh thử</th><th>Chỉ Holistic</th><th>Thêm Hands</th><th>Gợi ý đầu sau sửa</th></tr></thead>
+        <tbody>
+          <tr><td>Gốc</td><td>9/9</td><td>9/9</td><td><b>mẹ</b></td></tr>
+          <tr><td>Thu nhỏ</td><td>8/9</td><td>9/9</td><td><b>mẹ</b></td></tr>
+          <tr><td>Làm mờ</td><td>0/9</td><td>9/9</td><td><b>mẹ</b></td></tr>
+          <tr><td>Ảnh phản chiếu</td><td>9/9</td><td>9/9</td><td><strong class="accent">mũm mĩm</strong></td></tr>
+        </tbody>
+      </table>
+      <p>Ở đoạn mờ, thời gian xử lý trung vị tăng từ <strong>98 lên 160 ms/khung</strong>. Với ảnh gốc, hai lần đo đều khoảng 98 ms/khung.</p>
+    </div>
+    <p class="note">Đo lần lượt trên Chromium cục bộ. Kết quả phát lại không cho biết tỷ lệ nhận đúng trên người ký mới.</p>
+    <template>Cả ảnh phản chiếu và ảnh phản chiếu kèm làm mờ đều ra “mũm mĩm”. Lật ảnh làm đổi bên tay trong chuỗi đặc trưng. Không tự động coi hai bên là tương đương. Ở bản thu nhỏ, hệ thống còn thấy tay kia trong hai khung. Thời gian xử lý phụ thuộc thiết bị và tải máy.</template>
+  </section>
+
+  <section>
+    <header><p class="chapter">Dự kiến · Câu ký liên tục · Chưa triển khai</p><h2>Làm sao biết một ký hiệu kết thúc ở đâu?</h2></header>
+    <div class="center">
+      <figure class="timeline">
+        <svg viewBox="0 0 1050 151" role="img" aria-label="Sơ đồ giả định của một đoạn ký liên tục, các ranh giới giữa Hôm qua, Tôi, Nước và Uống chưa biết trước.">
+          <g fill="var(--mist)"><path d="M0 0H269V93H0Z M338 0H491V93H338Z M560 0H755V93H560Z M827 0H1050V93H827Z"/></g>
+          <path d="M0 70 Q30 70 48 36 T98 39 T150 42 T194 52 Q228 7 258 43 T320 68 C365 68 385 7 424 15 S471 76 507 70 S557 37 581 55 Q609 84 635 37 T685 38 T731 35 Q746 17 772 54 T837 57 Q886 0 923 36 T982 28 Q1009 4 1050 62" stroke="var(--teal)" stroke-width="5" fill="none"/>
+          <g stroke="var(--orange)" stroke-dasharray="5 5" stroke-width="3"><path d="M303 0V94 M525 0V94 M791 0V94"/></g>
+          <g text-anchor="middle"><text x="135" y="134">HÔM QUA</text><text x="415" y="134">TÔI</text><text x="657" y="134">NƯỚC</text><text x="937" y="134">UỐNG</text></g>
+        </svg>
+        <figcaption>Minh họa giả định. Các đường đứt là ranh giới cần suy ra, không phải dữ liệu đo.</figcaption>
+      </figure>
+      <div class="line"><h3>Đã có</h3><p>Thu điểm tay và vai cho từng đoạn do người dùng chọn.</p></div>
+      <div class="line"><h3>Cần phát triển</h3><p>Mã hóa chuyển động, tư thế và nét mặt theo thời gian. Thử CTC [8] để học chuỗi nhãn mà không cần gán nhãn từng khung.</p></div>
+    </div>
+    <p class="note">Khi ký liền câu, tay chuyển từ dấu trước sang dấu sau. Không thể coi mọi chuyển động trung gian là một từ mới.</p>
+    <template>Đề xuất đưa chuỗi điểm và mặt nạ điểm thiếu vào bộ mã hóa thời gian. CTC là hàm mất mát có thể dùng khi chỉ có thứ tự nhãn cho cả đoạn. Bộ giải mã sẽ cân nhắc nhiều chuỗi, loại nhãn trống và gộp lặp liên tiếp theo quy tắc CTC. Bài tham khảo [8] không phải kết quả trên VSL.</template>
+  </section>
+
+  <section>
+    <header><p class="chapter">Dự kiến · Từ chuỗi nhãn đến tiếng Việt</p><h2>Đọc đúng nhãn mới là bước đầu</h2></header>
+    <div class="center split">
+      <div class="example stack">
+        <div><p class="label">Chuỗi nhãn giả định</p><p class="gloss">HÔM QUA → TÔI → NƯỚC → UỐNG</p></div>
+        <div><p class="label">Một câu tiếng Việt có thể có</p><p class="lead">“Hôm qua, tôi uống nước.”</p></div>
+      </div>
+      <ol class="steps">
+        <li><strong>Giữ vài cách đọc</strong><p>So các chuỗi nhãn theo ngữ cảnh và thời gian, kể cả khi một đoạn bị mất tay.</p></li>
+        <li><strong>Khôi phục câu</strong><p>Thử luật theo chiều ngược và mô hình dịch. Kiểm tra chủ thể, số lượng, mốc thời gian và phủ định.</p></li>
+        <li><strong>Hỏi lại nếu mơ hồ</strong><p>Đánh dấu đoạn chưa chắc, cho người ký xem lại và sửa trước khi chốt câu.</p></li>
+      </ol>
+    </div>
+    <p class="note">Chưa có bộ giải mã câu. Khi nhiều câu tiếng Việt cho cùng chuỗi nhãn, đảo ngược thứ tự từ là chưa đủ.</p>
+    <template>Ba vị trí của “hôm qua” cho cùng một đầu ra là ví dụ trực tiếp. Không thể suy ra chính xác người nói đã dùng “đã” hay “sẽ” nếu tín hiệu đó bị lược. Cần bảo toàn ý nghĩa và tránh tự thêm chi tiết.</template>
+  </section>
+
+  <section>
+    <header><p class="chapter">Bước tiếp theo · Kiểm chứng với người dùng VSL</p><h2>Còn thiếu dữ liệu ký liền câu</h2></header>
+    <div class="center">
+      <div class="line"><h3>Ghi hình có đồng thuận</h3><p>Thu câu tự nhiên từ nhiều người ký miền Bắc. Lưu chuỗi nhãn, câu tiếng Việt tương ứng và các dấu hiệu trên mặt.</p></div>
+      <div class="line"><h3>Đo riêng lỗi của tay</h3><p>Giữ nguyên ánh sáng, khoảng cách và động tác. Lần lượt đổi hướng tay, mức chạm má và độ nét để tìm yếu tố gây mất điểm.</p></div>
+      <div class="line"><h3>Đánh giá độc lập</h3><p>Tách người ký giữa tập học và tập kiểm tra. Đếm nhãn sai, thiếu, thừa; đo độ trễ và nhờ người Điếc đánh giá nghĩa, biểu cảm, độ tự nhiên.</p></div>
+    </div>
+    <p class="note"><strong>Hiện có:</strong> ghép thử câu từ văn bản và gợi ý từng động tác. <strong>Mục tiêu tiếp theo:</strong> nhận một đoạn ký liền và diễn đạt đúng nghĩa bằng tiếng Việt.</p>
+    <template>Trước khi huấn luyện, cần thống nhất quyền sử dụng video và quy ước gán nhãn với cộng đồng. Đánh giá riêng ba tầng: điểm tay có ổn định không, chuỗi nhãn có đúng không, người nghe có hiểu đúng thông điệp không. Có thể kết thúc phần trình bày tại đây.</template>
+  </section>
+
+  <section>
+    <header><p class="chapter">Tài liệu và phương pháp</p><h2>Nguồn đối chiếu</h2></header>
+    <ul class="center sources">
+      <li><a href="https://chuoling.github.io/mediapipe/solutions/holistic.html" rel="noreferrer" target="_blank">[1] MediaPipe Holistic – ML Pipeline</a></li>
+      <li><a href="https://ioit.vast.gov.vn/data/XFinder/files/News/Nguyen%20Thi%20Bich%20Diep_Nganh%20Khoa%20hoc%20may%20tinh%20_2023_LuanAn%281%29.pdf" rel="noreferrer" target="_blank">[2] Nguyễn Thị Bích Điệp, luận án, trang 47–55</a></li>
+      <li><a href="https://raw.githubusercontent.com/BichDiep/Parallel-Corpus-Vie-VSL/f57558c3fa79ced8a961cba825157c573fd4c74d/Vie10k.txt" rel="noreferrer" target="_blank">[3] BichDiep · Vie10k</a></li>
+      <li><a href="https://raw.githubusercontent.com/BichDiep/Parallel-Corpus-Vie-VSL/f57558c3fa79ced8a961cba825157c573fd4c74d/VSL10k.txt" rel="noreferrer" target="_blank">[4] BichDiep · VSL10k</a></li>
+      <li><a href="https://zenodo.org/records/23457803" rel="noreferrer" target="_blank">[5] ViSign-v1</a></li>
+      <li><a href="https://qipedc.moet.gov.vn/dictionary" rel="noreferrer" target="_blank">[6] Từ điển QIPEDC</a></li>
+      <li><a href="https://chuoling.github.io/mediapipe/solutions/hands.html" rel="noreferrer" target="_blank">[7] MediaPipe Hands · ML Pipeline</a></li>
+      <li><a href="https://arxiv.org/abs/2003.13830" rel="noreferrer" target="_blank">[8] Camgoz và cộng sự (2020) · Sign Language Transformers</a></li>
+    </ul>
+    <p class="note">Số đo nội bộ: <strong>vsl.corpus</strong> (1df21e0 → 35121d7) và <strong>tests/hand-replay.cjs</strong> (cf580bb). Chỉ cần mạng khi mở liên kết nguồn.</p>
+    <template>Hai tệp ngữ liệu được ghim tại cùng phiên bản f57558c. Các số đếm, ảnh biến đổi và thời gian xử lý là kết quả thử cục bộ của dự án. Tài liệu [8] chỉ định hướng phương pháp cho bước tiếp theo.</template>
+  </section>
+</main>
+<nav aria-label="Điều khiển trình chiếu">
+  <div id="progress"></div>
+  <div class="tools">
+    <select id="jump" aria-label="Chọn trang"></select>
+    <span id="count" aria-live="polite" aria-atomic="true"></span>
+    <button id="notes" aria-haspopup="dialog" aria-keyshortcuts="N" title="Ghi chú cho người trình bày (N)">Ghi chú</button>
+    <button id="full" aria-keyshortcuts="F" title="Bật hoặc tắt toàn màn hình (F)">Toàn màn hình</button>
+    <button id="prev" class="arrow" aria-label="Trang trước" title="Trang trước (←)">←</button>
+    <button id="next" class="arrow" aria-label="Trang sau" title="Trang sau (→)">→</button>
+  </div>
+</nav>
+<dialog aria-labelledby="note-heading">
+  <h2 id="note-heading">Ghi chú trình bày</h2>
+  <p id="script"></p>
+  <p class="caption">← → chuyển trang · Home / End về đầu hoặc cuối · N mở ghi chú · Esc đóng · Ctrl / ⌘ + P in toàn bộ</p>
+  <form method="dialog"><button>Đóng</button></form>
+</dialog>
+<script>
+  const slides = [...document.querySelectorAll('main > section')];
+  const get = id => document.getElementById(id);
+  const dialog = document.querySelector('dialog');
+  const jump = get('jump');
+  let current = 0;
+  slides.forEach((slide, i) => {
+    const title = slide.querySelector('h1,h2').textContent;
+    slide.setAttribute('aria-label', `${i+1}. ${title}`);
+    jump.add(new Option(`${i+1}. ${title}`, i));
+  });
+  function showSlide(index) {
+    current = Math.max(0, Math.min(slides.length - 1, index));
+    slides.forEach((slide, i) => slide.classList.toggle('active', i === current));
+    jump.selectedIndex = current;
+    get('prev').disabled = current === 0;
+    get('next').disabled = current === slides.length - 1;
+    get('count').textContent = `${current+1} / ${slides.length}`;
+    get('progress').style.width = `${100 * (current+1) / slides.length}%`;
+    document.querySelector('main').scrollTop = 0;
+    history.replaceState(null, '', `#${current+1}`);
+  }
+  function fromHash() {
+    showSlide((parseInt(location.hash.slice(1), 10) || 1) - 1);
+  }
+  jump.onchange = () => showSlide(jump.selectedIndex);
+  get('prev').onclick = () => showSlide(current - 1);
+  get('next').onclick = () => showSlide(current + 1);
+  get('notes').onclick = () => {
+    get('script').textContent = slides[current].querySelector('template').content.textContent;
+    dialog.showModal();
+  };
+  get('full').hidden = !document.fullscreenEnabled;
+  get('full').onclick = async () => {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  };
+  document.onfullscreenchange = () => {
+    get('full').textContent = document.fullscreenElement ? 'Thu nhỏ' : 'Toàn màn hình';
+  };
+  document.addEventListener('keydown', e => {
+    if (e.altKey || e.metaKey || e.ctrlKey || dialog.open || e.target === jump) return;
+    if (e.key === ' ' && e.target instanceof HTMLButtonElement) return;
+    switch (e.key) {
+      case 'Home': showSlide(0); break;
+      case 'End': showSlide(slides.length - 1); break;
+      case 'PageUp': case 'ArrowLeft': showSlide(current - 1); break;
+      case 'PageDown': case 'ArrowRight': case ' ': showSlide(current + 1); break;
+      case 'n': case 'N': get('notes').click(); break;
+      case 'f': case 'F': if (!get('full').hidden) get('full').click(); break;
+      default: return;
+    }
+    e.preventDefault();
+  });
+  window.addEventListener('hashchange', fromHash);
+  fromHash();
+  document.body.classList.add('ready');
+</script>
+</body>
+</html>
