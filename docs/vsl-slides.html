@@ -243,7 +243,7 @@
       <div class="stack example">
         <h3>Mỗi mẫu hợp lệ có một chuỗi riêng</h3>
         <p class="gloss">MP4 → Pose → Sự kiện</p>
-        <p>Khi lập chỉ mục, hệ thống ghi bản nháp SignWriting kèm mốc thời gian, mã bản quay và mã kiểm tra pose.</p>
+        <p>Với bản quay còn thấy tay sau khi lọc nghỉ, hệ thống lưu SignWriting nháp, mốc thời gian, mã bản quay và mã kiểm tra pose.</p>
         <p class="caption">Một bản quay có thể đủ để xem lại nhưng thiếu chuyển động rõ để làm mẫu nhận dạng.</p>
       </div>
     </div>
@@ -321,15 +321,15 @@
   </section>
 
   <section>
-    <header><h2>Nhận một từ hoặc cả câu từ webcam và MP4</h2></header>
+    <header><h2>Ký trước webcam hoặc mở video WebM, MP4, MOV</h2></header>
     <div class="center">
-      <p class="flow">Webcam hoặc MP4 <span>→</span> Pose <span>→</span> Sự kiện <span>→</span> Gợi ý tiếng Việt</p>
+      <p class="flow">Webcam hoặc video <span>→</span> Pose <span>→</span> Lọc nghỉ <span>→</span> Sự kiện <span>→</span> Gợi ý tiếng Việt</p>
       <div class="line"><h3>Đổi chiều</h3><p>Chọn <b>Một từ</b> hoặc <b>Cả câu</b>. Để hai vai và hai tay trong khung hình.</p></div>
       <div class="line"><h3>Bật camera</h3><p>Bấm <strong>Bắt đầu ký</strong> rồi <strong>Kết thúc</strong> khi ký xong. Người dùng đánh dấu cả lượt, không phải ngắt sau từng từ.</p></div>
-      <div class="line"><h3>Mở MP4</h3><p>Chọn một lượt ký trong một tệp. Phát lại video rồi mở <strong>SignWriting nháp</strong> để đối chiếu các mốc tay.</p></div>
+      <div class="line"><h3>Mở video</h3><p>Chọn WebM, MP4, MOV hoặc video khác mà trình duyệt đọc được. Phát lại để đối chiếu với <strong>SignWriting nháp</strong>.</p></div>
     </div>
     <p class="note">API cục bộ chỉ nhận tọa độ, độ tin cậy và thời gian. Tên tệp, hình ảnh, âm thanh và điểm mặt ở lại trình duyệt.</p>
-    <template>Mở MP4 không hỏi quyền camera. Khi tắt webcam hay đổi chiều, ứng dụng hủy tác vụ còn chờ. Đoạn vừa ký không tự thêm vào kho. Nếu có đủ chuyển động nhưng không khớp mẫu, người dùng vẫn xem được bản nháp.</template>
+    <template>Mở video không hỏi quyền camera. Hệ thống lọc riêng từng tay ở đầu và cuối lượt, giữ tư thế giơ tay và thời gian gốc. Khi tắt webcam hay đổi chiều, ứng dụng hủy tác vụ còn chờ. Đoạn vừa ký không tự thêm vào kho. Nếu có đủ chuyển động nhưng không khớp mẫu, người dùng vẫn xem được bản nháp.</template>
   </section>
 
   <section>
@@ -359,12 +359,12 @@
         <figcaption>Bản nháp “mẹ” [6]. Mỗi mốc có hình tay và mũi tên Sutton [15]. Bố cục minh họa.</figcaption>
       </figure>
       <div class="stack">
-        <div><h3>Chọn mốc chuyển động</h3><p>Tay đổi hướng, đổi hình rõ rệt hoặc xuất hiện lại thì bắt đầu sự kiện mới.</p></div>
+        <div><h3>Chọn mốc chuyển động</h3><p>Sau khi lọc tay nghỉ, mỗi lần tay đổi hướng, đổi hình rõ rệt hoặc xuất hiện lại bắt đầu một sự kiện.</p></div>
         <div><h3>Đọc lại bằng ký tự</h3><p>Mỗi mốc thấy tay có một cụm ký tự Formal SignWriting (FSW) [14] và thời điểm.</p></div>
         <div><h3>Giữ pose để so chi tiết</h3><p>Bản nháp chỉ ước lượng từ ảnh phẳng. Các khớp giúp phân biệt động tác gần giống nhau.</p></div>
       </div>
     </div>
-    <p class="note">Một ký hiệu có thể gồm nhiều sự kiện. Cách mô tả tay tham khảo sign/translate [13], cần người ký kiểm chứng.</p>
+    <p class="note">Một ký hiệu có thể gồm nhiều sự kiện. Khi mất dấu tay, bản nháp không vẽ mũi tên nối qua khoảng trống.</p>
     <template>Tham khảo cách mô tả bàn tay trong sign/translate [13]. Dự án tách sự kiện trên dữ liệu VSL tại máy. Bản nháp cho người xem và các khoảng vị trí dùng để lọc mẫu đều xuất phát từ pose. Bộ nhận dạng không so từng ký tự FSW để suy nghĩa, cũng không tự suy nét mặt hay tiếp xúc.</template>
   </section>
 
@@ -381,7 +381,7 @@
   </section>
 
   <section>
-    <header><h2>Một từ: vì sao có thể nhận ra “mẹ”?</h2></header>
+    <header><h2>Một từ: phân biệt “má” và “mẹ”</h2></header>
     <div class="center split face">
       <figure>
         <svg viewBox="0 0 360 305" role="img" aria-label="Sơ đồ vùng má: điểm cổ tay vẫn có trong mô hình cơ thể, còn các điểm trên ngón tay bị mất.">
@@ -403,13 +403,13 @@
         <figcaption>Minh họa vùng mất điểm khi ảnh bị mờ.</figcaption>
       </figure>
       <div class="stack">
-        <div><h3>So với mẫu từ</h3><p>Sau khi lọc theo sự kiện, hệ thống so đường đi của cổ tay và hình các ngón rồi gợi ý những từ gần nhất.</p></div>
-        <div><h3>Phân biệt hai nghĩa của “má” [6]</h3><p><b>W02110</b> có tên tra “mẹ”. W02144 giữ nghĩa bộ phận trên mặt.</p></div>
+        <div><h3>Hai mẫu khác nhau [6]</h3><p><b>W02110</b> là “mẹ”, còn gọi là má. <b>W02144</b> là “má”, bộ phận trên mặt.</p></div>
+        <div><h3>So với mẫu từ</h3><p>Kiểm tra cả đường đi rồi ưu tiên phần giữa động tác và so vị trí tương đối của ngón trỏ với ngón út.</p></div>
         <div><h3>Khi tay ở sát má</h3><p>Nếu Holistic thấy cổ tay nhưng mất bàn tay, Hands tìm lại và đối chiếu cả hai cổ tay [1] [7].</p></div>
       </div>
     </div>
-    <p class="note">Với mẫu này, tìm lại bàn tay giúp nhận ra “mẹ” khi ảnh bị mờ. Bước dò bổ sung cũng làm chậm việc đọc video.</p>
-    <template>Mở cùng video ở chế độ từ và chế độ câu. Ở chế độ từ, xem lại mẫu “mẹ” để so với động tác. Ở chế độ câu, ứng dụng có thể hiện bản nháp nhưng không gợi ý câu. Điểm gần nhau không phải xác suất đúng.</template>
+    <p class="note">Từ điểm tay và vai, hệ thống chưa biết tay có thật sự chạm má. Thứ tự gợi ý có thể đổi giữa các lần mở video.</p>
+    <template>Ở mẫu “má”, người ký xoay đầu và dịch tay trên má. Mẫu “mẹ” giữ bàn tay tương đối ổn định. Đây là quan sát từ hai bản quay, chưa phải quy tắc cho mọi người ký. Khi mở cùng một WebM, lọc nghỉ và so hình tay giúp giảm nhầm với “gương”. Điểm so khớp không phải xác suất đúng.</template>
   </section>
 
   <section>
@@ -433,7 +433,7 @@
     <div class="center split compare">
       <div class="stack">
         <p><a href="https://qipedc.moet.gov.vn/videos/D0140.mp4" target="_blank" rel="noreferrer">Xem bản gốc D0140 [9]</a><br>QIPEDC ghi loại “Câu” [11].</p>
-        <p>Đổi tên tệp, chọn <strong>Cả câu → Mở MP4</strong>. Phát lại cùng đoạn qua webcam giả lập cũng cho gợi ý này.</p>
+        <p>Đổi tên tệp, chọn <strong>Cả câu → Mở video</strong>. Phát lại cùng đoạn qua webcam giả lập cũng cho gợi ý này.</p>
         <div class="example"><p class="label">Gợi ý trên màn hình</p><p class="lead green">Bạn ấy yêu tôi.</p></div>
       </div>
       <figure>
@@ -477,7 +477,7 @@
       <div class="line"><h3>Ghép pose rồi đọc lại</h3><p>Hệ thống nhận đúng thứ tự của các chuỗi đã thử. Các mẫu từ riêng lẻ trong phép kiểm không bị tách nhầm thành câu.</p></div>
       <div class="line"><h3>Ghép MP4 rồi đọc lại</h3><p>Hệ thống gợi ý được “Tôi đang ở nhà” và “Xin lỗi, tôi đã không biết tên của bạn”, nhưng từ chối “Tôi đi học” và “Tôi không biết” trong lượt thử này.</p></div>
     </div>
-    <p class="note">Khi mở MP4, trình duyệt phải tìm lại tay trên từng khung. Kết quả có thể khác với khi dùng trực tiếp pose đã lưu.</p>
+    <p class="note">Khi mở video, trình duyệt phải tìm lại tay trên từng khung. Kết quả có thể khác với khi dùng trực tiếp pose đã lưu.</p>
     <template>Đây là phép kiểm phần mềm từ các mẫu rời có sẵn, chưa đo độ chính xác trên người ký mới. Khi đưa cùng dữ liệu điểm của các lượt bị từ chối vào bộ giải mã cũ và mới, kết quả giống nhau. Chưa xác định chính xác nguyên nhân các lần từ chối.</template>
   </section>
 
@@ -507,7 +507,7 @@
       <div class="line"><h3>Thử mô hình chuỗi</h3><p>Dự kiến mã hóa tay, tư thế và nét mặt theo thời gian. Thử CTC [8] để học thứ tự nhãn khi chưa biết ranh giới từng ký hiệu.</p></div>
       <div class="line"><h3>Đánh giá độc lập</h3><p>Tách người ký giữa tập học và tập kiểm tra. Đo lỗi thêm, thiếu, thay nhãn, tỷ lệ từ chối và độ trễ. Đánh giá cả nghĩa và độ tự nhiên.</p></div>
     </div>
-    <p class="note"><strong>Hiện đã chạy trên máy:</strong> tra và ghép ký hiệu từ văn bản, gợi ý từ và câu ngắn từ camera hoặc MP4 trong phạm vi mẫu.</p>
+    <p class="note"><strong>Hiện đã chạy trên máy:</strong> tra và ghép ký hiệu từ văn bản, gợi ý từ và câu ngắn từ camera hoặc video trong phạm vi mẫu.</p>
     <template>CTC là hướng nghiên cứu, chưa dùng trong các kết quả vừa trình bày. Khi có dữ liệu đủ quyền, thử mô hình chuỗi rồi khôi phục câu tiếng Việt với nhiều giả thuyết, kiểm tra vai, số lượng và phủ định. Cần đánh giá riêng phát hiện tay, nhận nhãn và hiểu nghĩa.</template>
   </section>
 

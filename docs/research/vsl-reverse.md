@@ -1,15 +1,35 @@
-# Nhận dạng VSL từ webcam và MP4: cách kiểm chứng
+# Nhận dạng VSL từ webcam và video: cách kiểm chứng
 
 Trong lần chạy Chromium ngày 30/12/2026, hệ thống gợi ý **“Bạn ấy yêu tôi.”** từ một video do một người ký trọn câu. Từ điển QIPEDC ghi `D0140` là “bạn ấy yêu tôi”, loại `Câu`.[6][9][11] Bản che chữ cũng cho cùng kết quả. Đây là minh chứng trong một tập câu giới hạn. Video đã được quan sát khi hiệu chỉnh ngưỡng, dù không dùng làm mẫu tham chiếu. Chưa có đánh giá mù trên người ký mới.
 
 ## Tự thử trong trình duyệt
 
-1. Chuẩn bị [ứng dụng và kho cục bộ](../../DOCKER.md#nhận-một-từ-hoặc-cả-câu-từ-camera-và-mp4). Lần thử dùng ViSign-v1, chỉ mục `motion.npz` v3 và các cặp QIPEDC đã kiểm nhận. Cần các mẫu `D0138`, `D0139`, `D0141`, `D0142`, `W04056B` cho đầy đủ phép thử hướng. Sau khi cập nhật kho, khởi động lại API.
+1. Chuẩn bị [ứng dụng và kho cục bộ](../../DOCKER.md#nhận-một-từ-hoặc-cả-câu-từ-camera-và-video). Lần thử dùng ViSign-v1, chỉ mục `motion.npz` v4 và các cặp QIPEDC đã kiểm nhận. Cần các mẫu `D0138`, `D0139`, `D0141`, `D0142`, `W04056B` cho đầy đủ phép thử hướng. Sau khi cập nhật kho, chạy `prepare-motion` rồi khởi động lại API.
 2. Tải [video gốc D0140](https://qipedc.moet.gov.vn/videos/D0140.mp4) về máy. Có thể đổi tên thành `doan-ky.mp4`. Bản đã thử dài 4,738 giây, H.264, 1280 × 720, 142 khung hình, 761.785 byte.[9]
-3. Mở [trang dịch](http://127.0.0.1:8080/sign/translate/) → **Đổi chiều → Cả câu → Mở MP4**. Chọn tệp, đợi thanh tiến độ hoàn tất. Đối chiếu câu, cách nhận và mã tham chiếu. Bấm phát để xem lại, **Đóng video** để thử lượt khác.
+3. Mở [trang dịch](http://127.0.0.1:8080/sign/translate/) → **Đổi chiều → Cả câu → Mở video**. Chọn tệp, đợi thanh tiến độ hoàn tất. Đối chiếu câu, cách nhận và mã tham chiếu. Bấm phát để xem lại, **Đóng video** để thử lượt khác.
 4. Với webcam, chọn **Bật camera → Bắt đầu ký → Kết thúc**. Giữ hai vai và hai tay trong khung hình. Chọn **Một từ** khi chỉ ký một từ. Chỉ hình xem trước webcam được phản chiếu.
 
-Mỗi lượt có một người ký, một từ (MP4 dài 0,3–8 giây) hoặc một câu (0,5–16 giây). Mỗi tệp tối đa 100 MiB. Trình duyệt lấy khoảng 15 khung/giây, dùng MediaPipe Holistic và bổ sung Hands khi mất tay gần mặt.[1][7] API cục bộ chỉ nhận `times` và `frames` gồm 2 vai và 21 điểm mỗi bàn tay dưới dạng `[x, y, độ tin cậy]`. Không truyền ảnh, âm thanh, tên tệp, mã băm hay điểm mặt. Tệp nhập để dịch không được thêm vào kho mẫu.
+Mỗi lượt có một người ký, một từ (0,3–8 giây) hoặc một câu (0,5–16 giây). Mỗi tệp tối đa 100 MiB. Đã thử WebM (VP8), MP4 và MOV (H.264) trên Chromium. Các tệp khác cần trình duyệt giải mã được hình và xác định được thời lượng.
+
+Trình duyệt lấy khoảng 15 khung/giây, dùng MediaPipe Holistic và bổ sung Hands khi mất tay gần mặt.[1][7] API cục bộ chỉ nhận `times` và `frames` gồm 2 vai và 21 điểm mỗi bàn tay dưới dạng `[x, y, độ tin cậy]`. Không truyền ảnh, âm thanh, tên tệp, mã băm hay điểm mặt. Tệp nhập để dịch không được thêm vào kho mẫu.
+
+## Đối chứng WebM và hai nghĩa của “má”
+
+Ở chế độ **Một từ**, `W02144` là **má** (bộ phận mặt); `W02110` có tên gốc “má (giống: mẹ)” và được hiển thị là **mẹ**.[11][13][14] Trong video thứ nhất, người ký xoay đầu để lộ má và dịch tay lên xuống trên má. Trong video thứ hai, người ký giữ tay tương đối ổn định bên mặt. Đây là hai bản quay đối chiếu, chưa phải quy tắc cho mọi người ký.
+
+Một WebM dài gần 5 giây có hai nhịp đưa tay về phía má. Đầu người ký thẳng hơn trong `W02144`. Cả hai vai được tìm thấy ở 75/75 khung của lượt đo đầu; chỉ 24 khung có đủ điểm tay phải. Ở lượt này, khoảng cách cũ của “gương” là 0,290, “má” là 0,297, “mẹ” là 0,303. **Điểm nhỏ hơn nghĩa là gần mẫu hơn, không phải xác suất.** Các phần nâng và hạ tay đủ làm đổi thứ tự. API không có độ sâu hoặc điểm mặt để xác nhận tiếp xúc.
+
+Để tách ảnh hưởng của bước tìm tay, trích điểm tám lần từ cùng WebM rồi chạy cả ba cách trên **cùng tám bộ điểm**. Dùng bản `cb5d04e` với đặc trưng v3 được dựng từ cùng kho pose làm mốc.
+
+| Cách so | “má” đứng đầu | Các nhãn khác đứng đầu |
+|---|---:|---|
+| Bản cũ | 2/8 | gương 5, củ nghệ 1 |
+| Chỉ lọc nghỉ, chỉ mục v4 | 2/8 | mẹ 4, gương 2 |
+| Lọc nghỉ và xếp hạng lại trong các mẫu đạt ngưỡng | 8/8 | — |
+
+Tổng số hộp SignWriting của tám lượt giảm từ 78 xuống 66. Đây là các mốc chuyển động, không phải số từ. [Bộ lọc](vsl-events.md#lọc-ứng-viên-mà-vẫn-giữ-nhiều-cách-đọc) giữ thời gian gốc và có thể giữ cả phần đưa tay lên hoặc xuống khi có bằng chứng chuyển động.
+
+**Mở lại từ tệp, trích điểm mới** qua Chromium và API: cả tám lượt trả HTTP 200, mỗi lượt 75 khung. “Má” đứng đầu 5 lần, đứng thứ hai sau “mẹ” 3 lần. Không tái hiện kết quả rỗng hay “bố” đứng đầu trên nguyên tệp ở lượt kiểm này. Bốn video đối chứng cho đúng nhãn đầu: má, mẹ, bố, gương.[13][14][15][16] Mỗi lần trích có thể thấy tay ở các khung khác nhau. Các số trên chỉ mô tả một bản quay đã xem khi hiệu chỉnh, không đo độ chính xác với người ký mới.
 
 ## Video ký liền và đối chứng
 
@@ -43,23 +63,23 @@ f3aec1b8629c3598239f901f1af05e57b72d15ea508c61c900b17c4745fa8b79  D0142.mp4
 Các mẫu rời ViSign-v1 được ghép theo nhãn của ngữ liệu.[3][4][5] Khi xử lý một lượt ký chưa cắt từ, hệ thống căn theo hai vai, lọc thời gian nghỉ và thử ranh giới giữa các ký hiệu. Mỗi từ phải khớp cả đầu và cuối, được phép nhanh hoặc chậm hơn ở giữa. Hệ thống tìm chuỗi phủ đủ phần chuyển động quan sát được, không lấy riêng đoạn khớp nhất. Khi hai chuỗi khác nhau gần ngang điểm, API trả danh sách rỗng. Nhiều câu tiếng Việt của **cùng** chuỗi được giữ để người dùng chọn.
 
 - **Phát lại pose:** 91 mẫu ViSign đủ pha hoạt động tạo 122 chuỗi phân biệt trong kho. Ghép các pose gốc, lấy một trong hai khung và chạy lại: 122/122 khớp chuỗi và các cách đọc. Đây là kiểm tra tính nhất quán trên chính mẫu nguồn, không đo khả năng nhận người mới.
-- **Đối chứng âm:** cả hai bộ so khớp câu đều không nhận 2.689 vector một từ trong chỉ mục thành câu. Cũng không có clip rời ViSign nào trả về câu khi kiểm tra pose ở ba mức lấy mẫu. Khi không đủ dữ liệu tay, ứng dụng yêu cầu ký lại.
+- **Đối chứng âm:** cả hai bộ so khớp câu đều không nhận 2.692 vector một từ trong chỉ mục thành câu. Cũng không có clip rời ViSign nào trả về câu khi kiểm tra pose ở ba mức lấy mẫu. Khi không đủ dữ liệu tay, ứng dụng yêu cầu ký lại.
 - **MP4 ghép thử:** nối ba clip chính diện của `S010` bằng FFmpeg rồi trích lại điểm trong Chromium. Dòng 201 cho “Tôi đọc được.”; 279 cho “Tôi đang ở nhà.”; 699 cho “Tôi sẽ không đi.”. Dòng 281 cho cả “Tôi không biết.” và “Tôi không biết à?” vì chung `TÔI → BIẾT → KHÔNG`. Dòng 122 (“Tôi đi học.”) không có gợi ý. Nén lại hoặc mất dấu tay có thể làm thay đổi kết quả. Những tệp này không phải video ký liền từ Internet.
 
 **Giới hạn ngôn ngữ.** Các quy tắc chuyển thứ tự theo luận án được dùng ở chiều văn bản sang ký hiệu.[2] Không thể chỉ đảo các quy tắc này để khôi phục thông tin đã lược đi, chẳng hạn dấu hiệu câu hỏi. Để mở rộng sang lời ký tự nhiên, dự án dự kiến thử học căn chỉnh bằng CTC khi có dữ liệu ký liền được phép sử dụng.[8] Các kết quả trên chỉ dùng đối sánh mẫu.
 
 ## Chạy lại kiểm thử
 
-Cần Python với phụ thuộc của dự án, `ffmpeg` có `libx264`, `playwright-core` và Chromium tương ứng. Chạy từ gốc kho, sau khi dựng dịch vụ Docker và chuẩn bị dữ liệu nêu trên. Đặt `NODE_PATH` nếu Playwright không được cài cục bộ trong dự án.
+Cần Python với phụ thuộc của dự án, `ffmpeg` có `libx264` và `libvpx`, `playwright-core` và Chromium tương ứng. Chạy từ gốc kho, sau khi dựng dịch vụ Docker và chuẩn bị dữ liệu nêu trên. Đặt `NODE_PATH` nếu Playwright không được cài cục bộ trong dự án.
 
 ```bash
-.venv/bin/python -m unittest -b tests.test_sentence
+.venv/bin/python -m unittest -b tests.test_events tests.test_motion tests.test_sentence
 .venv/bin/python -m tests.check_sentence
 node tests/local-ui.cjs
 VSL_TEST_MP4=/duong/dan/doan-ky.mp4 VSL_EVIDENCE=.vsl/evidence/demo node tests/reverse.cjs
 ```
 
-Không đặt `VSL_TEST_MP4` thì phép thử đọc `.vsl/qipedc/media/D0140.mp4` và kiểm cùng SHA-256. Đặt `VSL_EVIDENCE` để lưu `reverse.json`, ảnh chụp và bản ghi `.webm`. Script xác minh dữ liệu POST, mốc thời gian, đổi chế độ, xem lại, hủy, đóng tệp, tắt webcam và không có yêu cầu HTTP ra ngoài máy. Xem [báo cáo toàn dự án](../vsl-slides.html).
+Không đặt `VSL_TEST_MP4` thì phép thử đọc `.vsl/qipedc/media/D0140.mp4` và kiểm cùng SHA-256. Bộ thử tạo WebM thiếu thời lượng ban đầu từ `W02144` và MOV từ `W00325`, không cần tệp cá nhân. Đặt `VSL_EVIDENCE` để lưu `reverse.json`, ảnh chụp và bản ghi `.webm`. Script xác minh dữ liệu POST, mốc thời gian, từ chối tệp lỗi, đổi chế độ, xem lại, hủy, đóng tệp, tắt webcam và không có yêu cầu HTTP ra ngoài máy. Xem [báo cáo toàn dự án](../vsl-slides.html).
 
 ## Sources
 
@@ -75,3 +95,7 @@ Không đặt `VSL_TEST_MP4` thì phép thử đọc `.vsl/qipedc/media/D0140.mp
 [10] https://qipedc.moet.gov.vn/videos/D0142.mp4 — QIPEDC · D0142 · Bạn ấy yêu bạn
 [11] https://qipedc.moet.gov.vn/dictionary/getAll — QIPEDC · Danh mục nhãn và loại mục từ (POST)
 [12] https://qipedc.moet.gov.vn/videos/D0138.mp4 — QIPEDC · D0138 · Bạn yêu tôi
+[13] https://qipedc.moet.gov.vn/videos/W02144.mp4 — QIPEDC · W02144 · Má (phần mặt)
+[14] https://qipedc.moet.gov.vn/videos/W02110.mp4 — QIPEDC · W02110 · Má (giống: mẹ)
+[15] https://qipedc.moet.gov.vn/videos/W00325.mp4 — QIPEDC · W00325 · Bố
+[16] https://qipedc.moet.gov.vn/videos/W01523.mp4 — QIPEDC · W01523 · Gương

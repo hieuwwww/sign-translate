@@ -13,6 +13,49 @@ from vsl import api, events, motion, qipedc, qmedia, sentence
 
 
 class EventTests(unittest.TestCase):
+    def test_sparse_moving_pair_is_not_a_stationary_edge_detection(self):
+        frames, times = signing()
+        times *= 2  # 15 Hz: two observations can span a real turn
+        frames[:] = frames[0]
+        frames[:, 23:, 2] = 0
+        frames[2:4, 23:, 2] = frames[8:20, 23:, 2] = frames[25:27, 23:, 2] = 1
+        frames[[2, 25, 26], 23:, 1] += 20
+        draft = events.draft(motion.normalized(frames, times), times)
+        self.assertEqual(draft['times'], [times[2], times[8]])
+        self.assertEqual(draft['fsw'].count('S22a'), 1)
+
+    def test_sparse_lift_and_release_need_a_confirming_point_beyond_the_gap(self):
+        frames, times = signing()
+        frames[:] = frames[0]
+        times *= 2
+        frames[:, 23:, 2] = 0
+        frames[9:21, 23:, 2] = 1
+        frames[[7, 23], 23:, 2] = 1
+        frames[[7, 23], 23:, 1] += 75
+        self.assertEqual(events.draft(motion.normalized(frames, times), times)['times'], [times[9]])
+        # The lower points confirm the direction but must not be transcribed.
+        frames[[6, 24], 23:, 2] = 1
+        frames[[6, 24], 23:, 1] += 160
+        draft = events.draft(motion.normalized(frames, times), times)
+        self.assertEqual(draft['times'], [times[7], times[9], times[23]])
+        self.assertNotIn('S22a', draft['fsw'])
+        # At full rate a single edge hit among many missing frames is noise.
+        self.assertEqual(events.draft(motion.normalized(frames, times / 2), times / 2)['times'], [times[9] / 2])
+
+    def test_sparse_release_with_a_brief_hand_swap_does_not_draw_across_it(self):
+        frames, times = signing()
+        times *= 2
+        frames[:] = frames[0]
+        frames[12:, 23:, 2] = 0
+        frames[13, 2:23] = frames[0, 23:]  # other hand detected instead
+        frames[[13, 14, 16], 23:, 2] = 1
+        frames[13, 23:, 1] += 160  # idle wrist on the opposite side
+        frames[14, 23:, 1] += 30
+        frames[16, 23:, 1] += 80
+        draft = events.draft(motion.normalized(frames, times), times)
+        self.assertEqual(draft['times'], [0., times[14]])
+        self.assertNotIn('S22a', draft['fsw'])
+
     def test_brief_observations_supported_by_nearby_hands_survive(self):
         frames, times = signing()
         frames[:] = frames[0]

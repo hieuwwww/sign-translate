@@ -203,6 +203,29 @@ def costs(query: np.ndarray, values: np.ndarray) -> tuple[np.ndarray, np.ndarray
     return np.where(common, np.minimum(wrist + 1.5 * fingers, 0.65), 0.55 * union), union
 
 
+def _word_scores(query: np.ndarray, values: np.ndarray) -> np.ndarray:
+    cost, union = costs(query, values)
+    common = (values[..., 0] > 0) & (query[..., 0] > 0)
+    # Keep the full-trajectory gate that the pruning bound was derived for.
+    distance = cost.sum(axis=(1, 2)) / np.maximum(1, union.sum(axis=(1, 2)))
+    accepted = (distance <= MAX_DISTANCE) & (common.sum(axis=(1, 2)) >= 5)
+    scores = np.full(len(values), np.inf)
+    if not accepted.any():
+        return scores
+
+    # Rank the surviving words by the signed core. The first and last four
+    # phases often include a lift or release at a different speed.
+    phase = np.arange(1, STEPS + 1)
+    weight = np.minimum(np.minimum(phase, phase[::-1]), 5)[:, None]
+    # Compare index vs little finger (joint and tip xy). A hand seen edge-on
+    # can have the same wrist and finger centroid as a palm facing the camera.
+    delta = values[accepted, ..., 3:] - query[..., 3:]
+    spread = np.sqrt(np.mean((delta[..., 4:8] - delta[..., 16:20]) ** 2, axis=-1))
+    ranked = cost[accepted] + np.minimum(spread, .15) * common[accepted]
+    scores[accepted] = (ranked * weight).sum(axis=(1, 2)) / (union[accepted] * weight).sum(axis=(1, 2))
+    return scores
+
+
 def suggest(query: np.ndarray, candidates: list, values: np.ndarray,
             projection: events.Projection | None = None) -> list[dict]:
     if projection is not None:
@@ -210,14 +233,11 @@ def suggest(query: np.ndarray, candidates: list, values: np.ndarray,
         possible = np.flatnonzero(lower <= MAX_DISTANCE + 1e-5)
         candidates = [candidates[i] for i in possible]
         values = values[possible]
-    cost, union = costs(query, values)
-    distances = cost.sum(axis=(1, 2)) / np.maximum(1, union.sum(axis=(1, 2)))
-    common = (values[..., 0] > 0) & (query[..., 0] > 0)
+    scores = _word_scores(query, values)
     result = {}
-    for i in np.argsort(distances, kind='stable'):
-        if distances[i] > MAX_DISTANCE or len(result) >= 3:
+    for i in np.argsort(scores, kind='stable'):
+        if not np.isfinite(scores[i]) or len(result) >= 3:
             break
-        if common[i].sum() >= 5:
-            row = candidates[i]
-            result.setdefault(qipedc.key(row['word']), row)
+        row = candidates[i]
+        result.setdefault(qipedc.key(row['word']), row)
     return list(result.values())

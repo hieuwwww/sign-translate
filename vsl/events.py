@@ -30,29 +30,55 @@ def _low_motion(vector: np.ndarray) -> np.ndarray:
     return active
 
 
+def _sparse_edge(hand: np.ndarray, times: np.ndarray, seen: np.ndarray, edge: int, step: int) -> int:
+    """Keep one more observation on a confirmed lift or release, never fill a gap."""
+    outside = np.arange(edge + step, len(times) if step > 0 else -1, step)
+    # A tracker can briefly assign the resting wrist to the signing hand.
+    # Look for the next raised wrist, not just the next detection.
+    raised = np.flatnonzero(seen[outside])
+    if not len(raised):
+        return edge
+    # The outermost wrist can be below the signing area. It corroborates
+    # the direction but doesn't go into the draft or the match.
+    tail = outside[raised[0]:]
+    visible = tail[hand[tail, 0] > 0]
+    if len(visible) >= 2:
+        indices = [edge, *visible[:2]]
+        if np.abs(np.diff(times[indices])).max() <= .21 and (np.diff(hand[indices, 2]) > .09).all():
+            return visible[0]
+    return edge
+
+
 def active_hands(vector: np.ndarray, times: np.ndarray) -> np.ndarray:
     """Trim each hand independently within one uninterrupted recording."""
     active = (vector[..., 0] > 0) & (vector[..., 2] < .9)
     if not (active[:-2] & active[1:-1] & active[2:]).any():
         active |= _low_motion(vector)
     observed = times[active.any(axis=1)]
+    sparse = len(times) > 1 and np.median(np.diff(times)) >= .06
     for hand, seen in enumerate(active.T):
-        # Require a run of three, or a pair with a nearby observation (even
-        # from the other hand). This confirms an edge, never fills the gap.
+        # A pair at 15 Hz spans as much time as three frames at 30 Hz.
+        # Require actual movement or supporting observations for short runs.
+        points = vector[:, hand]
         runs = np.flatnonzero(np.diff(np.r_[False, seen, False])).reshape(-1, 2)
         lengths = runs[:, 1] - runs[:, 0]
         supported = lengths >= 3
         for i in np.flatnonzero(lengths == 2):
             start, end = runs[i]
             nearby = (observed >= times[start] - .1) & (observed <= times[end - 1] + .1)
-            # Sparse captures may have only two measurements of a turn.
-            supported[i] = nearby.sum() >= 3 or seen.sum() < 8
+            moving = (times[start + 1] - times[start] >= .06 and
+                      np.abs(points[start + 1, 1:] - points[start, 1:]).max() >= .05)
+            supported[i] = moving or nearby.sum() >= 3 or seen.sum() < 8
         sustained = runs[supported]
         if not len(sustained) or seen.sum() < 3:
             seen[:] = False
             continue
-        seen[:sustained[0, 0]] = False
-        seen[sustained[-1, 1]:] = False
+        first, last = sustained[0, 0], sustained[-1, 1] - 1
+        if sparse:
+            first = _sparse_edge(points, times, seen, first, -1)
+            last = _sparse_edge(points, times, seen, last, 1)
+        seen[:first] = False
+        seen[last + 1:] = False
 
         # A low wrist alone is ambiguous. Require a quiet wrist AND fingers
         # for 200 ms; a raised hold, even motionless, is part of the sign.

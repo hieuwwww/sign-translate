@@ -20,6 +20,34 @@ def signing():
 
 
 class MotionTests(PairCase):
+    def test_word_prefers_the_signed_core_but_still_rejects_a_fragment(self):
+        query = motion.features(*signing())
+        lift, core, fragment = np.stack([query] * 3)
+        # A has a different approach/release. B has a sustained mismatch.
+        lift[:4, 1, 1] += .36
+        lift[-4:, 1, 1] -= .36
+        core[4:-4, 1, 1] += .12
+        fragment[:8, 1, 1] += 1
+        fragment[-8:, 1, 1] += 1
+        rows = [dict(word=w) for w in 'abc']
+        values = np.stack([lift, core, fragment])
+        for projection in (None, motion.events.project(values)):
+            result = motion.suggest(query, rows, values, projection)
+            self.assertEqual([row['word'] for row in result], ['a', 'b'])
+
+    def test_word_distinguishes_an_edge_on_hand_from_a_wider_palm(self):
+        frames, times = signing()
+        query = motion.features(frames, times)
+        shifted = frames.copy()
+        shifted[:, 23:, 0] += 13
+        # The other candidate matches the wrist exactly but spreads the
+        # index and little fingers. The centroid of all fingers is unchanged.
+        frames[:, [29, 31], 0] += 11
+        frames[:, [41, 43], 0] -= 11
+        values = np.stack([motion.features(shifted, times), motion.features(frames, times)])
+        result = motion.suggest(query, [{'word': 'a'}, {'word': 'b'}], values)
+        self.assertEqual(result[0]['word'], 'a')
+
     def test_rest_padding_and_edge_hits_do_not_shift_signing_phases(self):
         frames, times = signing()
         padding = np.repeat(frames[:1], 12, axis=0)

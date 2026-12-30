@@ -1,8 +1,8 @@
 # Từ chuyển động đến SignWriting nháp và gợi ý tiếng Việt
 
-Ngày 30/12/2026 · [Trình chiếu ngoại tuyến](../vsl-slides.html) · [Cách dựng dịch vụ](../../DOCKER.md#nhận-một-từ-hoặc-cả-câu-từ-camera-và-mp4)
+Ngày 30/12/2026 · [Trình chiếu ngoại tuyến](../vsl-slides.html) · [Cách dựng dịch vụ](../../DOCKER.md#nhận-một-từ-hoặc-cả-câu-từ-camera-và-video)
 
-**Mỗi bản quay hợp lệ ở kho thử có một chuỗi SignWriting kèm thời gian.** Khi mở MP4 hoặc dùng webcam, ứng dụng tạo một chuỗi mới từ chính lượt vừa ký. Hãy mở **SignWriting nháp** dưới kết quả, rồi **Mã FSW của lượt ký** để đối chiếu. Một ký hiệu có thể gồm nhiều sự kiện. Một cụm ký tự không tự cho biết nghĩa của từ.
+**Mỗi bản quay còn sự kiện tay sau khi lọc nghỉ có một chuỗi SignWriting kèm thời gian.** Khi mở video hoặc dùng webcam, ứng dụng tạo một chuỗi mới từ chính lượt vừa ký. Hãy mở **SignWriting nháp** dưới kết quả, rồi **Mã FSW của lượt ký** để đối chiếu. Một ký hiệu có thể gồm nhiều sự kiện. Một cụm ký tự không tự cho biết nghĩa của từ.
 
 ## Đã dùng được gì từ sign/translate?
 
@@ -18,17 +18,19 @@ Dự án tự cài đặt [bộ mã hóa](../../vsl/events.py) và [bộ so chu�
 
 ```text
 MP4 trong kho → pose đã kiểm mã ─┐
-MP4/webcam → điểm + thời gian ───┴→ lấy vai làm mốc, đánh dấu tay quan sát được
+Video/webcam → điểm + thời gian ─┴→ lấy vai làm mốc, lọc nghỉ riêng từng tay
                                      ├→ thời gian gốc → sự kiện → bản nháp FSW
-                                     └→ căn thời gian, bỏ tay nghỉ
+                                     └→ căn thời gian
                                          ├→ so vai của động từ có hướng (câu)
                                          └→ sự kiện → lọc từ hoặc chuỗi → so pose → gợi ý
 ```
 
 - **Đầu vào:** 2 vai và 21 điểm mỗi tay, tọa độ ảnh và độ tin cậy. `motion.normalized` dùng tâm hai vai theo từng khung và trung vị bề rộng vai của đoạn. Mỗi tay có cờ hiện diện, cổ tay và 10 khớp ngón tương đối với cổ tay. Mất vai hoặc có điểm tay dưới 0,4 thì bỏ quan sát tay đó tại khung ấy.
+- **Lọc nghỉ:** `events.active_hands` dùng chung cho kho, bản nháp, nhận từ và nhận câu. Tính độ cao từ đường vai, theo bề rộng vai. Loại cổ tay hạ từ 0,9 trở xuống theo chiều ảnh. Nếu không có chuỗi ba khung nào phía trên ngưỡng, giữ lại động tác thấp khi cả cổ tay và ngón chuyển động đủ rõ trong cùng một đoạn liên tục. Điều này giúp bảo toàn những ký hiệu ở vùng thắt lưng. Tại hai biên, tư thế thấp (từ 0,6), cổ tay và ngón cùng ít thay đổi trong ít nhất 0,2 giây cũng được loại. Giơ tay giữ yên hoặc cử động riêng một ngón không tự động bị coi là nghỉ.
+- **Biên ngắn:** bỏ điểm lẻ không có bằng chứng hỗ trợ. Một cặp khung có thể được giữ khi gần quan sát khác, có ít dữ liệu hoặc có dịch chuyển rõ ở nhịp lấy thưa. Ở khoảng 15 Hz, một điểm sau chỗ mất dấu còn có thể được xác nhận bằng xu hướng nâng/hạ cổ tay qua ba lần quan sát gần nhau. Đoạn không thấy tay vẫn để trống. Không cắt một số giây cố định: tốc độ ký và thời gian chuẩn bị khác nhau giữa các lượt.
 - **Sự kiện:** `events.split` tách khi thay đổi tay thấy được, khi chuyển động cổ tay đảo hướng, hoặc khi một tọa độ dịch ít nhất 0,15 bề rộng vai so với mốc trước. Dùng độ dịch chuyển ròng để rung nhẹ lúc giữ tay không cộng dồn thành nhiều lần ký. Không nối mũi tên qua đoạn mất tay. Bỏ hộp không thấy bàn tay nào.
-- **Bản nháp:** `events.draft` ước lượng ngón duỗi, độ xòe, hướng lòng bàn tay và phép xoay từ ảnh phẳng. Hình tay hiếm được xấp xỉ bằng cấu hình gần nhất. Mũi tên `S22a` chỉ hướng đi trên mặt phẳng khi cổ tay dịch đủ xa. Hình được ghi từ góc nhìn người ký. Bản nháp có thể ghi cả tay hạ thấp còn nhìn thấy. Chưa suy nét mặt, tiếp xúc, độ sâu hay ranh giới từ.
-- **Nhận dạng:** `motion.resample` loại tay nghỉ và căn lại nhịp. Cùng thuật toán tách sự kiện chạy trên lưới này, vì vậy số sự kiện dùng lọc không nhất thiết bằng số hộp FSW. Đầu vào và mẫu tham chiếu đều dùng số thực, không đo khoảng cách giữa các chuỗi chữ FSW.
+- **Bản nháp:** `events.draft` ước lượng ngón duỗi, độ xòe, hướng lòng bàn tay và phép xoay từ ảnh phẳng. Hình tay hiếm được xấp xỉ bằng cấu hình gần nhất. Mũi tên `S22a` chỉ hướng đi trên mặt phẳng khi cổ tay dịch đủ xa. Hình được ghi từ góc nhìn người ký. Bản nháp giữ thời gian gốc; phần đang đưa tay vào vị trí hoặc hạ tay có thể vẫn xuất hiện. Chưa suy nét mặt, tiếp xúc, độ sâu hay ranh giới từ.
+- **Nhận dạng:** `motion.resample` cần ít nhất bốn quan sát của một tay để giữ tay đó, rồi căn lại nhịp. Cùng thuật toán tách sự kiện chạy trên lưới này, vì vậy số sự kiện dùng lọc không nhất thiết bằng số hộp FSW. Đầu vào và mẫu tham chiếu đều dùng số thực, không đo khoảng cách giữa các chuỗi chữ FSW.
 - **Mất dấu và khoảng nghỉ:** cả hai chế độ từ chối nếu hai khung liên tiếp cách nhau quá 0,5 giây hoặc quá nửa thời lượng bản ghi. Khi phiên âm riêng, bộ mã hóa bắt đầu lại sau chỗ gián đoạn, không vẽ mũi tên bắc qua phần bị mất. Trước khi rút ngắn khoảng nghỉ, bộ nhận dạng phải thấy cổ tay hoặc ngón thay đổi đủ rõ trong ít nhất một đoạn quan sát liên tục của cùng bàn tay đang giơ. Hai tư thế đứng yên ngăn cách bởi đoạn mất tay hoặc hạ tay không đủ để kết luận có chuyển động.
 
 Ví dụ từ `W02110` (“mẹ”): các hộp sau lấy từ **cùng bản quay**, có lược bớt các mốc ở giữa. Trang SignWriting trong báo cáo dùng đúng các cặp ký tự này, phóng to và dàn lại cho dễ đọc.
@@ -43,17 +45,18 @@ Ví dụ từ `W02110` (“mẹ”): các hộp sau lấy từ **cùng bản qua
 
 `prepare-motion` đọc lại pose đã kiểm tra, không trích lại video. `.vsl/signwriting.jsonl` có một đối tượng mỗi dòng: `version: 1`, `id` (người ký và nhãn ViSign, mã QIPEDC hoặc `pair:` kèm mã đóng góp), `pose_sha256`, `fsw` và `times`. Các hộp cách nhau bằng dấu cách; mỗi hộp ứng với một thời điểm bắt đầu tính bằng giây. Chạy lại sau khi nhập, đổi, loại mẫu hoặc thay cách mã hóa. Mỗi tệp đầu ra được ghi tạm rồi thay riêng.
 
-Kho thử có **3.383/3.383** bản ghi: 94 ViSign và 3.289 QIPEDC, không có cặp đóng góp đã duyệt trong lần đo này.[10][11] Đối chiếu toàn bộ mã, dấu kiểm và mốc tăng dần: không thiếu bản nháp. Có 91.721 hộp, trung vị 25 hộp/bản quay, từ 1 đến 118. Đã đọc rồi ghi lại từng hộp qua `fsw.parse.sign` và `fsw.compose.sign`; Chromium vẽ được cả 903 mã ký tự khác nhau bằng phông nét Sutton. Các phép kiểm này chỉ xác nhận cú pháp và khả năng hiển thị. Cần người Điếc miền Bắc đối chiếu từng hình tay, hướng và nghĩa với video.
+Kho thử có **3.376 bản nháp trên 3.383 bản quay**: đầu vào gồm 94 ViSign và 3.289 QIPEDC, không có cặp đóng góp đã duyệt trong lần đo này.[10][11] Sau lọc, bảy mã không còn sự kiện tay: `D0022`, `D0265`, `D0459`, `W01326`, `W03163`, `W03300`, `W03820`. Báo cáo `missing_drafts` nêu rõ lý do; video và pose gốc vẫn được giữ. Đã đối chiếu mã, dấu kiểm và mốc tăng dần. Có 65.835 hộp, trung vị 18 hộp/bản nháp, từ 1 đến 85. Đã đọc rồi ghi lại từng hộp qua `fsw.parse.sign` và `fsw.compose.sign`; Chromium vẽ được cả 871 mã ký tự khác nhau bằng phông nét Sutton. Các phép kiểm này chỉ xác nhận cú pháp và khả năng hiển thị. Cần người Điếc miền Bắc đối chiếu từng hình tay, hướng và nghĩa với video.
 
-`.vsl/motion.npz` v3 chỉ chứa mẫu từ: 2.700 đủ điều kiện về nhãn, 2.689 đủ điểm và chuyển động, 11 bị bỏ qua. Các mảng `version`, `keys`, `values` giống bản trước khi thêm sự kiện. Khi khởi động, API kiểm lại dấu SHA-256 của từng MP4 và pose QIPEDC, đối chiếu với danh mục rồi mới nạp mẫu và tạo đặc trưng lọc. Thử đổi một byte ở từng tệp trong kho tạm cho thấy cặp sai bị loại dù kích thước tệp và chỉ mục cũ còn nguyên. Tệp JSONL không phải chỉ mục tìm kiếm. Ví dụ `D0140` có bản nháp nhưng không làm mẫu đối chiếu từ hoặc câu.
+`.vsl/motion.npz` v4 chỉ chứa mẫu từ: 2.700 đủ điều kiện về nhãn, 2.692 đủ điểm và chuyển động, 8 bị bỏ qua. Phải lập lại từ pose khi nâng từ v3: vẫn có đủ 2.689 khóa cũ nhưng 387 vector thay đổi và thêm `W01323`, `W01836`, `W02788`. Khi khởi động, API kiểm lại dấu SHA-256 của từng MP4 và pose QIPEDC, đối chiếu với danh mục rồi mới nạp mẫu và tạo đặc trưng lọc. Thử đổi một byte ở từng tệp trong kho tạm cho thấy cặp sai bị loại dù kích thước tệp và chỉ mục cũ còn nguyên. Tệp JSONL không phải chỉ mục tìm kiếm. Ví dụ `D0140` có bản nháp nhưng không làm mẫu đối chiếu từ hoặc câu.
 
-`POST /api/suggest` và `POST /api/sentence` nhận `{frames, times}`. Phản hồi thành công có `suggestions` và `signwriting: {fsw, times}`, kể cả khi không có gợi ý đủ gần. Lỗi đầu vào không đủ điểm hoặc thiếu mẫu có thông báo riêng. Camera và MP4 không tự thêm dữ liệu vào kho. Trình duyệt chỉ gửi điểm và thời gian, không gửi tên, âm thanh, ảnh hay mã video. Đóng video, tắt camera hoặc đổi chiều sẽ xóa bản nháp.
+`POST /api/suggest` và `POST /api/sentence` nhận `{frames, times}`. Phản hồi thành công có `suggestions` và `signwriting: {fsw, times}`, kể cả khi không có gợi ý đủ gần. Lỗi đầu vào không đủ điểm hoặc thiếu mẫu có thông báo riêng. Camera và video nhập để dịch không tự thêm dữ liệu vào kho. Trình duyệt chỉ gửi điểm và thời gian, không gửi tên, âm thanh, ảnh hay mã video. Đóng video, tắt camera hoặc đổi chiều sẽ xóa bản nháp.
 
 ## Lọc ứng viên mà vẫn giữ nhiều cách đọc
 
 1. `events.project` lấy vị trí cổ tay và trọng tâm các khớp ngón. Với mỗi sự kiện, `bounds` tạo các khoảng nhỏ nhất và lớn nhất theo trục. Khoảng cách đến hộp không lớn hơn khoảng cách đến từng điểm trong hộp. Chuẩn độ lệch giữa hai trọng tâm ngón chia cho căn bậc hai của 2 không lớn hơn sai số RMS trên các tọa độ ngón. Giữ nguyên phạt khi chỉ một phía có tay và mức chặn của `motion.costs`.
-2. Khi tìm từ, lọc theo cận dưới ở 24 pha rồi chấm lại bằng đầy đủ khớp. Khi đọc câu, nhánh động từ có hướng so riêng hình tay, đầu, cuối và đường đi. Nếu chưa cho kết quả, `shortlist` dùng quy hoạch động để loại chuỗi quá xa ngay cả khi được chọn pha tốt nhất ở giữa mỗi từ. Mỗi từ vẫn cần đầu, cuối và ít nhất 4 bước. Tính theo thời lượng sự kiện để ranh giới từ có thể nằm bên trong một sự kiện.
-3. `sentence.feasible` dùng chi phí tối thiểu trước và sau từng đoạn để bỏ ranh giới không thể thuộc một cách đọc trọn vẹn. Sau đó mới căn đơn điệu trong dải ±3 pha và tìm đường đi phủ hết chuyển động. Giới hạn trung bình 0,25 mỗi từ và 0,17 mỗi chuỗi. Nếu hai chuỗi hợp lệ khác nhau cách dưới 0,025 thì từ chối. Nếu cùng một chuỗi có nhiều cách diễn đạt thì trả lại các lựa chọn. Đây là ngưỡng thử nghiệm, không phải xác suất đúng.
+2. Khi tìm từ, lọc theo cận dưới ở 24 pha rồi chấm lại bằng đầy đủ khớp. `motion._word_scores` chỉ xếp hạng mẫu có khoảng cách toàn quỹ đạo không quá 0,42 và ít nhất năm quan sát tay chung. Giảm dần trọng số bốn pha ở mỗi đầu để bớt lệ thuộc tốc độ đưa tay vào và ra. So thêm chênh lệch vị trí tương đối giữa ngón trỏ và ngón út (khớp và đầu ngón), giới hạn phần cộng ở 0,15. Lấy tối đa ba nhãn khác nhau. Điểm xếp hạng không phải xác suất và không dùng để nới ngưỡng từ chối.
+3. Khi đọc câu, nhánh động từ có hướng so riêng hình tay, đầu, cuối và đường đi. Nếu chưa cho kết quả, `shortlist` dùng quy hoạch động để loại chuỗi quá xa ngay cả khi được chọn pha tốt nhất ở giữa mỗi từ. Mỗi từ vẫn cần đầu, cuối và ít nhất 4 bước. Tính theo thời lượng sự kiện để ranh giới từ có thể nằm bên trong một sự kiện.
+4. `sentence.feasible` dùng chi phí tối thiểu trước và sau từng đoạn để bỏ ranh giới không thể thuộc một cách đọc trọn vẹn. Sau đó mới căn đơn điệu trong dải ±3 pha và tìm đường đi phủ hết chuyển động. Giới hạn trung bình 0,25 mỗi từ và 0,17 mỗi chuỗi. Nếu hai chuỗi hợp lệ khác nhau cách dưới 0,025 thì từ chối. Nếu cùng một chuỗi có nhiều cách diễn đạt thì trả lại các lựa chọn. Đây là ngưỡng thử nghiệm, không phải xác suất đúng.
 
 ## Kết quả kiểm tra và phạm vi
 
@@ -66,7 +69,7 @@ Kho thử có **3.383/3.383** bản ghi: 94 ViSign và 3.289 QIPEDC, không có 
 
 Lượt đo câu nhanh hơn khoảng **2,14 lần**. Trung bình 78,2 bước hoạt động thành 45,05 sự kiện để lọc, giữ 4,15 trong 122 đường đi. Chuẩn hóa và tạo riêng bản nháp mất trung bình 4,19 ms. Số đo từ không gồm tạo nháp. Cả hai không tính thời gian đọc MP4, trích điểm MediaPipe, HTTP, khởi động hay hiển thị. Không suy ra tốc độ webcam hoặc mức tăng độ chính xác từ các số này.
 
-**Kiểm tính nhất quán:** 122/122 chuỗi pose ghép khớp và giữ cách đọc; không vector nào trong 2.689 mẫu từ bị hai nhánh nhận thành câu. Không có clip ViSign rời bị nhận thành câu khi thử các nhịp lấy mẫu. Các chuỗi này dùng lại mẫu tham chiếu.
+**Kiểm tính nhất quán sau khi lọc nghỉ:** lấy các khung chẵn (từ khung 0) của mỗi pose trong v3 làm truy vấn vào toàn kho v4. Bản lọc đầu tiên làm 13 mẫu mất vị trí đầu vì bỏ các biên có ít khung. Sau khi xét chuyển động ở nhịp lấy thưa, cả 2.689/2.689 mẫu lại có đúng nhãn đứng đầu. 122/122 chuỗi pose ghép khớp và giữ cách đọc; không vector nào trong 2.692 mẫu từ bị hai nhánh nhận thành câu. Không có clip ViSign rời bị nhận thành câu khi thử các nhịp lấy mẫu. Các phép kiểm này dùng lại mẫu tham chiếu, không đo độ chính xác trên người mới. Xem thêm [đối chứng WebM và hai nghĩa của “má”](vsl-reverse.md#đối-chứng-webm-và-hai-nghĩa-của-má).
 
 **Chromium, mô hình thật, camera giả lập.** D0140 đổi tên, bản che chữ bỏ tiếng và luồng phát lại qua webcam ở 0,65× đều gợi ý “Bạn ấy yêu tôi.”[12]
 Đầu chuyển động khớp D0142, cuối khớp D0138.[13][14]
@@ -85,7 +88,7 @@ Dòng 281 từng có hai cách đọc trong lần thử trước. Lần này ch�
 
 ## Chạy lại
 
-Từ gốc repo, dùng kho đã có quyền xử lý và chuẩn bị theo [hướng dẫn Docker](../../DOCKER.md). Chạy bộ thử trình duyệt với `playwright-core`, Chromium tương ứng và `ffmpeg` có `libx264`; đặt `NODE_PATH` nếu cần. Chỉ đặt `VSL_EVIDENCE` khi muốn giữ bản ghi màn hình thử cục bộ.
+Từ gốc repo, dùng kho đã có quyền xử lý và chuẩn bị theo [hướng dẫn Docker](../../DOCKER.md). Chạy bộ thử trình duyệt với `playwright-core`, Chromium tương ứng và `ffmpeg` có `libx264` và `libvpx`; đặt `NODE_PATH` nếu cần. Chỉ đặt `VSL_EVIDENCE` khi muốn giữ bản ghi màn hình thử cục bộ.
 
 ```bash
 .venv/bin/python -m vsl prepare-motion

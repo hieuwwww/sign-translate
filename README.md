@@ -4,11 +4,11 @@ Nhập **xin lỗi** rồi nhấn **Dịch**. App mở **Pose** trước và t�
 
 Thử **Tôi không uống nước.** để xem `TÔI → NƯỚC → UỐNG → KHÔNG` sau khi [bật VnCoreNLP](DOCKER.md#ngữ-pháp-và-vncorenlp-cục-bộ). Đây là bản ghép thử từ bốn ký hiệu rời, chưa duyệt nghĩa. Khi không có video trọn câu, app chỉ phát pose. Với **ông bà** hoặc **cấp cứu**, app mở cặp Pose và Video nếu đã [nhập mẫu QIPEDC](DOCKER.md#nhập-pose-qipedc-và-lập-chỉ-mục-webcam). Nếu chưa có cặp, chọn **Xem video QIPEDC** để xem qua mạng.
 
-**Từ ký hiệu sang tiếng Việt:** bấm **Đổi chiều** rồi chọn **Một từ** (tối đa 8 giây) hoặc **Cả câu** (tối đa 16 giây). Bấm **Mở MP4** để xử lý một đoạn trên máy, hoặc **Bật camera → Bắt đầu ký → Kết thúc**. Trình duyệt trích điểm, chỉ gửi thời gian và 44 điểm vai, bàn tay đến API cục bộ.
+**Từ ký hiệu sang tiếng Việt:** bấm **Đổi chiều** rồi chọn **Một từ** (0,3–8 giây) hoặc **Cả câu** (0,5–16 giây). Chọn **Mở video** (tối đa 100 MiB) hoặc **Bật camera → Bắt đầu ký → Kết thúc**. Có thể mở WebM, MP4, MOV và các tệp video khác nếu trình duyệt giải mã được. Trình duyệt chỉ gửi thời gian và 44 điểm vai, bàn tay đến API cục bộ.
 
-Thử tải [video QIPEDC D0140](https://qipedc.moet.gov.vn/videos/D0140.mp4), chọn **Cả câu → Mở MP4**. Với các mẫu QIPEDC đã nhập, kết quả mong đợi là **“Bạn ấy yêu tôi.”** Đây là thử nghiệm trong tập câu giới hạn. Xem [phép đối chứng và cách chạy lại](docs/research/vsl-reverse.md) và [báo cáo toàn dự án](docs/vsl-slides.html) (tải HTML để trình chiếu ngoại tuyến).
+Thử tải [video QIPEDC D0140](https://qipedc.moet.gov.vn/videos/D0140.mp4), chọn **Cả câu → Mở video**. Khi đã nhập đủ mẫu, kết quả mong đợi là **“Bạn ấy yêu tôi.”** Với **Một từ**, phân biệt [má (phần mặt)](https://qipedc.moet.gov.vn/videos/W02144.mp4) và [mẹ (còn gọi là má)](https://qipedc.moet.gov.vn/videos/W02110.mp4). Xem [phép đối chứng và cách chạy lại](docs/research/vsl-reverse.md) và [báo cáo toàn dự án](docs/vsl-slides.html) (tải HTML để trình chiếu ngoại tuyến).
 
-Mở **SignWriting nháp** dưới kết quả để xem hình tay và mũi tên theo thời gian. Chọn **Mã FSW của lượt ký** để xem chuỗi văn bản. Ngay cả khi không tìm được gợi ý, một lượt đủ điểm vẫn có thể xem lại bản nháp. Đây là ước lượng từ ảnh phẳng, chưa ghi nét mặt, chiều sâu hay tiếp xúc. Xem [cách mã hóa, lọc mẫu và kết quả thử](docs/research/vsl-events.md).
+Để hai vai trong hình và thả tay xuống trước và sau lượt ký. Ứng dụng lọc tay nghỉ ở hai đầu, giữ mốc thời gian gốc. Mở **SignWriting nháp** để đối chiếu hình tay và mũi tên với video, hoặc **Mã FSW của lượt ký** để đọc chuỗi văn bản. Một lượt đủ chuyển động vẫn có thể có bản nháp khi không tìm được gợi ý. Đây là ước lượng từ ảnh phẳng, chưa ghi nét mặt, chiều sâu hay tiếp xúc. Xem [cách mã hóa, lọc mẫu và kết quả thử](docs/research/vsl-events.md).
 
 ## Mở app
 
@@ -23,7 +23,7 @@ docker compose run --rm vsl prepare-grammar
 docker compose up -d --wait --force-recreate api frontend
 ```
 
-`prepare-motion` dùng lại pose trên máy, ghi `.vsl/signwriting.jsonl` cho từng bản quay hợp lệ và `.vsl/motion.npz` cho mẫu từ dùng để nhận dạng, gồm **mẹ** (`W02110`) nếu đã nhập. Xem `missing_drafts` và `skipped` để biết lý do thiếu. API đọc chỉ mục khi khởi động. Lượt ký thử từ webcam hay MP4 không được thêm vào kho.
+`prepare-motion` dùng lại pose trên máy, ghi `.vsl/signwriting.jsonl` cho bản quay có sự kiện tay và `.vsl/motion.npz` v4 cho mẫu từ đủ điều kiện. **Lập lại chỉ mục nếu đang dùng v3** rồi khởi động lại API. Xem `missing_drafts` và `skipped` để biết lý do thiếu. Lượt ký thử từ webcam hay video không được thêm vào kho.
 
 Mở **[trang dịch cục bộ](http://127.0.0.1:8080/sign/translate/)**. Chọn một ví dụ hoặc tự nhập rồi nhấn **Dịch** (`Ctrl+Enter`). Dùng **Xóa** để bắt đầu lại. Khi sửa chữ, app dừng kết quả cũ. Bạn có thể mở hoặc thả tệp `.pose` để xem riêng trong trình duyệt.
 
