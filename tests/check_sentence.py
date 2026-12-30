@@ -63,7 +63,7 @@ def main():
             checked_alternatives = True
     print(len(bank.paths) - len(rejected) - len(wrong), 'matched;', len(rejected), 'rejected:', rejected)
     print('Incorrect:', wrong)
-    assert checked_alternatives and not wrong and len(rejected) < len(bank.paths)
+    assert checked_alternatives and not wrong and not rejected
 
 
 if __name__ == '__main__':

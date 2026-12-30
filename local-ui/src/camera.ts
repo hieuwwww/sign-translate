@@ -25,6 +25,26 @@ interface Sentence {
   references: string[];
 }
 
+interface Draft { fsw: string; times: number[] }
+
+// FSW spatial symbols use the upper-left corner as their origin. The Sutton
+// line and fill fonts share that origin, with separate private-use ranges.
+function writing(draft: Draft) {
+  const boxes = draft.fsw.split(' ').map((box, i) => {
+    const marks = Array.from(box.matchAll(/S([0-9a-f]{3})([0-5][0-9a-f])(\d{3})x(\d{3})/g),
+      ([, base, variant, x, y]) => {
+        const index = (parseInt(base, 16) - 0x100) * 96 + parseInt(variant, 16) + 1;
+        return {x: Number(x), y: Number(y), line: String.fromCodePoint(0xf0000 + index),
+          fill: String.fromCodePoint(0x100000 + index)};
+      });
+    const xs = marks.map(mark => mark.x), ys = marks.map(mark => mark.y);
+    const left = Math.min(...xs) - 4, top = Math.min(...ys) - 4;
+    const view = `${left} ${top} ${Math.max(...xs) + 42 - left} ${Math.max(...ys) + 42 - top}`;
+    return {marks, view, time: draft.times[i].toFixed(2).replace('.', ',')};
+  });
+  return {boxes, fsw: draft.fsw};
+}
+
 const handPaths = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12], [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [17, 0]];
 const modelError = 'Không chạy được mô hình nhận diện. Hãy kiểm tra WebGL và thử lại trên trình duyệt mới.';
 const fileError = 'Không đọc được video MP4. Hãy chọn tệp có hình ảnh, ưu tiên MP4 mã hóa H.264.';
@@ -63,6 +83,7 @@ export class CameraComponent implements OnDestroy {
   readonly fileName = signal('');
   readonly progress = signal(0);
   readonly sentences = signal<Sentence[]>([]);
+  readonly draft = signal<ReturnType<typeof writing> | null>(null);
   readonly tracking = signal('');
   readonly error = signal('');
   readonly suggestions = signal<Suggestion[]>([]);
@@ -284,6 +305,7 @@ export class CameraComponent implements OnDestroy {
         body, signal: AbortSignal.any([signal, AbortSignal.timeout(15000)])});
       const result = await response.json();
       if (signal.aborted) return;
+      if (response.ok && result.signwriting?.fsw) this.draft.set(writing(result.signwriting));
       if (!response.ok) this.error.set(result.message || 'Không so được mẫu. Hãy thử lại.');
       else if (!result.suggestions.length) this.error.set(sentence
         ? 'Chưa nhận ra câu trong kho mẫu. Hãy thử một câu ngắn hơn hoặc tra từng từ.'
@@ -298,6 +320,7 @@ export class CameraComponent implements OnDestroy {
   }
 
   dismiss() {
+    this.draft.set(null);
     this.sample.set(null);
     this.suggestions.set([]);
     this.sentences.set([]);

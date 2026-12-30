@@ -17,7 +17,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import assets, catalog, compose, lexicon, motion, pairs, pose, qipedc, qmedia, sentence, video, vncorenlp
+from . import assets, catalog, compose, events, lexicon, motion, pairs, pose, qipedc, qmedia, sentence, video, vncorenlp
 
 
 class Translation(BaseModel):
@@ -193,6 +193,7 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
     singles = visign_clips(root, index)
     media = dictionary_clips(root, entries or {}) if rows else {}
     candidates, values = motion.load(root, singles if rows else {}, media, entries or {})
+    projection = events.project(values) if candidates else None
     decoder = sentence.build(rows, candidates, values, entries or {}, media)
     if entries:
         entries = qipedc.with_aliases(entries)
@@ -231,11 +232,14 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
             return error(422, 'invalid_gesture', 'Hãy ký một từ trong khoảng 0,2 đến 8 giây.')
         with workers:
             try:
-                query = motion.features(np.asarray(body.frames), np.asarray(body.times))
+                times = np.asarray(body.times)
+                track = motion.normalized(np.asarray(body.frames), times)
+                query = motion.resample(track, times)
             except ValueError as exc:
                 return error(422, 'invalid_gesture', str(exc))
-            suggestions = motion.suggest(query, candidates, values)
-        return JSONResponse({'suggestions': suggestions}, headers={'Cache-Control': 'no-store'})
+            suggestions = motion.suggest(query, candidates, values, projection)
+            draft = events.draft(track, times)
+        return JSONResponse({'suggestions': suggestions, 'signwriting': draft}, headers={'Cache-Control': 'no-store'})
 
     @app.post('/api/sentence')
     def read_sentence(body: SignedSentence) -> Response:
@@ -247,10 +251,12 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
             return error(503, 'unavailable', 'Thiếu mẫu câu. Hãy kiểm tra kho pose và chạy prepare-motion.')
         with workers:
             try:
-                suggestions = sentence.decode(np.asarray(body.frames), times, decoder)
+                track = motion.normalized(np.asarray(body.frames), times)
+                suggestions = sentence.decode_track(track, times, decoder)
+                draft = events.draft(track, times)
             except ValueError as exc:
                 return error(422, 'invalid_gesture', str(exc))
-        return JSONResponse({'suggestions': suggestions}, headers={'Cache-Control': 'no-store'})
+        return JSONResponse({'suggestions': suggestions, 'signwriting': draft}, headers={'Cache-Control': 'no-store'})
 
     @app.post('/api/dictionary')
     @app.post('/api/dictionary/')

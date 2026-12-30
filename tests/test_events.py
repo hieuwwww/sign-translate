@@ -8,10 +8,57 @@ import numpy as np
 
 from tests.test_motion import signing
 from tests.test_pairs import PairCase
-from vsl import events, motion, qipedc, qmedia
+from tests.test_sentence import path, word
+from vsl import events, motion, qipedc, qmedia, sentence
 
 
 class EventTests(unittest.TestCase):
+    def test_holding_with_pixel_jitter_is_not_repetition(self):
+        frames, times = signing()
+        frames[:] = frames[0]
+        frames[::2, 31, 1] += 2
+        self.assertEqual(events.draft(motion.normalized(frames, times), times)['times'], [0])
+        frames[:, 23:, 0] += np.arange(len(frames))[:, None]
+        self.assertGreater(len(events.split(motion.normalized(frames, times))), 1)
+
+    def test_segment_filter_keeps_every_boundary_in_a_possible_complete_reading(self):
+        # Two plausible splits (4+5 and 5+4), with both repetitions needed.
+        grid = np.zeros((9, 2, 24), dtype=np.float32)
+        grid[:, 1] = .5
+        viable = sentence.feasible(grid, [(0, 0), (1, 0)])
+        intervals = set(zip(*np.nonzero(viable[0])))
+        self.assertEqual(intervals, {(0, 4), (0, 5), (4, 9), (5, 9)})
+        self.assertFalse(viable[1].any())
+        # A cheap fragment cannot stand in for the start or end of a sign.
+        grid[3, 0, -1] = .6
+        grid[4, 0, 0] = .6
+        grid[:4, 0, :] += .12
+        self.assertFalse(sentence.feasible(grid, [(0, 0)])[0, 0, 4])
+
+    def test_bounds_do_not_discard_partial_tracking_or_close_alternatives(self):
+        rng = np.random.default_rng(83)
+        a, b = word(path(-1, -.6)), word(path(.4, .8))
+        values = np.stack([a, b, a + .002, word(path(2, 3))])
+        values[2, ..., 0] = a[..., 0]
+        query = np.concatenate([a, b])
+        query[7:15, 0, 0] = 1
+        query[:, :, 1:] += rng.normal(0, .025, query[:, :, 1:].shape)
+        lower = events.bounds(query, events.project(values))
+        cost, union = motion.costs(query[:, None, None], values)
+        exact = cost.sum(axis=-1) / np.maximum(1, union.sum(axis=-1))
+        self.assertTrue((lower <= exact + 1e-5).all())
+        paths = [(0, 1), (2, 1), (1, 0), (0, 3)]
+        self.assertEqual(events.shortlist(lower, paths), paths[:2])
+        options = {k: {'one': {'text': str(k)}} for k in paths}
+        self.assertEqual(sentence.match_sequence(query, sentence.Index(options, values, [])), [])
+
+    def test_word_pruning_preserves_close_matches_and_ties(self):
+        query = word(path(-1, .5))
+        values = np.stack([query, query, word(path(2, 3)), word(path(-1, .3)), word(path(-.9, .5))])
+        candidates = [dict(word=x) for x in ['a', 'b', 'c', 'd', 'e']]
+        result = motion.suggest(query, candidates, values, events.project(values))
+        self.assertEqual([row['word'] for row in result], ['a', 'b', 'e'])
+
     def test_turn_and_occlusion(self):
         frames, times = signing()
         frames[15:] = frames[14::-1]

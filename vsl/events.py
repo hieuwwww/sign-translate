@@ -5,6 +5,7 @@ numeric evidence separate from the deliberately small ISWA vocabulary.
 """
 
 import math
+from typing import NamedTuple
 
 import numpy as np
 
@@ -12,22 +13,24 @@ import numpy as np
 def split(vector: np.ndarray) -> np.ndarray:
     """Start a run at a visibility change, turn, or sufficient hand travel."""
     seen = vector[..., 0] > 0
-    delta = np.diff(vector[..., 1:], axis=0)
-    delta[~(seen[:-1] & seen[1:])] = 0
-    wrist = delta[..., :2]
-    travel = np.linalg.norm(wrist, axis=-1)
-    flex = np.abs(delta[..., 2:]).max(axis=-1)
-    # Integrate small changes too: slow signing must not collapse into a hold.
-    distance = np.maximum(travel / .15, flex / .10).max(axis=1)
-    boundaries = np.diff(np.floor(np.r_[0., np.cumsum(distance)])) > 0
-    boundaries |= (seen[1:] != seen[:-1]).any(axis=1)
+    boundaries = (seen[1:] != seen[:-1]).any(axis=1)
     # Look across a short hold at a reversal, ignoring small tracking jitter.
+    wrist = np.diff(vector[..., 1:3], axis=0)
+    wrist[~(seen[:-1] & seen[1:])] = 0
     change = np.vstack([np.zeros((1, 2, 2)), wrist]).cumsum(axis=0)
-    before = change - change[np.arange(len(vector)).clip(2) - 2]
-    after = change[(np.arange(len(vector)) + 2).clip(max=len(vector) - 1)] - change
+    steps = np.arange(len(vector))
+    before = change - change[np.maximum(0, steps - 2)]
+    after = change[np.minimum(steps + 2, len(vector) - 1)] - change
     turns = ((before * after).sum(axis=-1) < -.001).any(axis=1)
-    boundaries |= (turns[1:] & ~turns[:-1])
-    return np.flatnonzero(np.r_[True, boundaries])
+    boundaries |= turns[1:] & ~turns[:-1]
+    # Measure displacement from the last event, not cumulative path length:
+    # repeated jitter at a hold must cancel, but a slow sweep must survive.
+    points = np.where(seen[..., None], vector[..., 1:], 0).reshape(len(vector), -1)
+    starts = [0]
+    for i, boundary in enumerate(boundaries, 1):
+        if boundary or np.abs(points[i] - points[starts[-1]]).max() >= .15:
+            starts.append(i)
+    return np.array(starts)
 
 
 # Extended digits in thumb-to-little order, low bit first. Approximate
@@ -86,3 +89,73 @@ def draft(vector: np.ndarray, times: np.ndarray) -> dict:
             words.append(f'M{right}x{bottom}' + ''.join(f'{s}{x}x{y}' for s, x, y in symbols))
             seconds.append(float(times[start]))
     return dict(fsw=' '.join(words), times=seconds)
+
+
+class Projection(NamedTuple):
+    seen: np.ndarray
+    x: np.ndarray
+    y: np.ndarray
+    fingers_x: np.ndarray
+    fingers_y: np.ndarray
+
+
+def project(vector: np.ndarray) -> Projection:
+    """Compact, continuous counterpart of hand position and orientation."""
+    return Projection(vector[..., 0] > 0, vector[..., 1].copy(), vector[..., 2].copy(),
+                      vector[..., 3::2].mean(axis=-1), vector[..., 4::2].mean(axis=-1))
+
+
+def bounds(query: np.ndarray, refs: Projection, *, aligned: bool = False) -> np.ndarray:
+    """Optimistic cost of matching each event to each reference phase.
+
+    All frames in an event have the same visibility. Distance to its bounding
+    box cannot exceed distance to any member. The norm of the difference of
+    two finger centroids / sqrt(2) is at most the RMS joint error (Jensen).
+    Expand only the cheap bounds by duration so a word can end inside a hold.
+    """
+    starts = split(query)
+    durations = np.diff(np.r_[starts, len(query)])
+    track = project(query)
+
+    def expand(x):
+        return np.repeat(x, durations, axis=0) if aligned else x[:, None, None]
+
+    def squared_gap(axis, reference):
+        lo = expand(np.minimum.reduceat(axis, starts))
+        hi = expand(np.maximum.reduceat(axis, starts))
+        return np.square(np.maximum(0, np.maximum(lo - reference, reference - hi)))
+
+    seen = expand(track.seen[starts])
+    wrist = np.sqrt(squared_gap(track.x, refs.x) + squared_gap(track.y, refs.y))
+    fingers = np.sqrt(squared_gap(track.fingers_x, refs.fingers_x) + squared_gap(track.fingers_y, refs.fingers_y))
+    union = seen | refs.seen
+    score = np.where(seen & refs.seen, np.minimum(.65, wrist + 1.5 / math.sqrt(2) * fingers), .55 * union)
+    if aligned:  # fixed grid for single words, average over all visible hands
+        return score.sum(axis=(1, 2)) / np.maximum(1, union.sum(axis=(1, 2)))
+    per_phase = (score[..., 0] + score[..., 1]) / (1 + (union[..., 0] & union[..., 1]))
+    return np.repeat(per_phase, durations, axis=0)
+
+
+def shortlist(lower: np.ndarray, paths: list[tuple], limit: float = .17) -> list[tuple]:
+    """Viterbi lower bound for whole paths, allowing arbitrary internal phase."""
+    n = len(lower)
+    cheapest = lower.min(axis=-1)
+    cumulative = np.vstack([np.zeros(lower.shape[1]), cheapest.cumsum(axis=0)]).T
+    # Anchor first/last to their actual phases as in the detailed matcher.
+    first = (lower[:, :, 0] - cheapest).T
+    last = (lower[:, :, -1] - cheapest).T
+    scores = np.full((len(paths), n + 1), np.inf)
+    scores[:, 0] = 0
+    keep = np.zeros(len(paths), dtype=bool)
+    lengths = np.array([len(p) for p in paths])
+    for depth in range(min(n // 4, max(lengths, default=0))):
+        active = np.flatnonzero(lengths > depth)
+        ids = [paths[i][depth] for i in active]
+        # min over start <= end-4 of (previous - prefix[start] + first)
+        # plus prefix[end] + last. Repeated labels still need their own span.
+        prefix = cumulative[ids]
+        starts = scores[active, :-4] - prefix[:, :-4] + first[ids, :-3]
+        scores[active, :4] = np.inf
+        scores[active, 4:] = np.minimum.accumulate(starts, axis=1) + prefix[:, 4:] + last[ids, 3:]
+        keep |= (lengths == depth + 1) & (scores[:, n] <= (limit + 1e-5) * n)
+    return [p for p, accepted in zip(paths, keep) if accepted]

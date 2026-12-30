@@ -215,6 +215,27 @@ app-camera { display: contents; }
 .suggestion button { border: 1px solid var(--line); }
 .suggestion [aria-pressed=true] { background: var(--soft); color: var(--accent); border-color: currentColor; }
 
+@font-face {
+  font-family: SuttonLine;
+  src: url('/sign/translate/assets/signwriting/font/SuttonSignWritingLine.ttf') format('truetype');
+}
+@font-face {
+  font-family: SuttonFill;
+  src: url('/sign/translate/assets/signwriting/font/SuttonSignWritingFill.ttf') format('truetype');
+}
+.signwriting {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+  summary { color: var(--accent); }
+  ol { display: flex; overflow-x: auto; padding: 8px 0; list-style: none; }
+  li { flex: none; text-align: center; padding-inline: 10px; color: var(--muted); font-variant-numeric: tabular-nums; font-size: .86rem; }
+  li + li { border-left: 1px solid var(--line); }
+  svg { display: block; width: 88px; height: 84px; margin-bottom: 6px; }
+  text { font: 30px SuttonLine; fill: var(--ink); }
+  .fill { font-family: SuttonFill; fill: var(--surface, white); }
+  code { display: block; max-height: 10em; overflow-y: auto; font-size: .86rem; }
+}
+
 @media (width <= 760px) {
   body { padding: 10px 12px; }
   header { margin-bottom: 8px; }

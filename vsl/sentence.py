@@ -1,11 +1,11 @@
 """Closed-domain VSL decoding from a single, unsegmented landmark stream."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import catalog, lexicon, motion, pose
+from . import catalog, events, lexicon, motion, pose
 
 
 # Reference takes for a directional verb. The two ends encode different
@@ -18,6 +18,10 @@ class Index:
     paths: dict
     words: np.ndarray
     roles: list
+    projection: events.Projection | None = field(init=False)
+
+    def __post_init__(self):
+        self.projection = events.project(self.words) if self.paths else None
 
 
 def directional(records):
@@ -143,7 +147,33 @@ def recognize(query: np.ndarray, roles: list) -> list[dict]:
     return [dict(text=text, source='QIPEDC', method='direction', references=refs, labels=[])]
 
 
-def _segments(query: np.ndarray, words: np.ndarray) -> np.ndarray:
+def feasible(grid: np.ndarray, paths: list[tuple]) -> np.ndarray:
+    """Only refine intervals that can participate in a whole affordable path."""
+    n, count, _ = grid.shape
+    minimum = grid.min(axis=2)
+    prefix = np.vstack((np.zeros(count), minimum.cumsum(axis=0))).T
+    # Give every interior frame its best phase, but require the two anchors.
+    cost = prefix[:, None, :] - prefix[:, :, None]
+    cost[:, :-1, :] += (grid[:, :, 0] - minimum).T[:, :, None]
+    cost[:, :, 1:] += (grid[:, :, -1] - minimum).T[:, None, :]
+    length = np.arange(n + 1) - np.arange(n + 1)[:, None]
+    cost[(length < 4) | (cost > .25 * length + 1e-5)] = np.inf
+    possible = np.zeros_like(cost, dtype=bool)
+    start = np.r_[0., np.full(n, np.inf)]
+    for path in paths:
+        forward = [start]
+        for word in path:
+            forward.append((forward[-1][:, None] + cost[word]).min(axis=0))
+        suffix = start[::-1]
+        for i in reversed(range(len(path))):
+            word = path[i]
+            tail = cost[word] + suffix
+            possible[word] |= forward[i][:, None] + tail <= (.17 + 1e-5) * n
+            suffix = tail.min(axis=1)
+    return possible
+
+
+def _segments(query: np.ndarray, words: np.ndarray, paths: list[tuple]) -> np.ndarray:
     """Cost for each possible [start, end) and word. Each sign has its own speed."""
     n = len(query)
     # Compare each observed frame to each reference phase once. Bound peak
@@ -153,12 +183,10 @@ def _segments(query: np.ndarray, words: np.ndarray) -> np.ndarray:
         cost, union = motion.costs(query[i:i + 12, None, None], words)
         costs.append(cost.sum(axis=-1) / np.maximum(1, union.sum(axis=-1)))
     grid = np.concatenate(costs)
-    # Even a match free to choose any phase cannot beat this lower bound.
-    # Drop impossible segments before running the more expensive alignment.
-    lower = np.vstack((np.zeros(len(words)), grid.min(axis=2).cumsum(axis=0)))
+    possible = feasible(grid, paths)
     segments = np.full((len(words), n + 1, n + 1), np.inf, dtype=np.float32)
     for length in range(4, n - 3):
-        starts, ids = np.nonzero(lower[length:] - lower[:-length] <= .25 * length)
+        ids, starts = np.nonzero(np.diagonal(possible, length, axis1=1, axis2=2))
         if not len(starts):
             continue
         # Anchor both ends so a fragment cannot stand in for a whole sign.
@@ -182,21 +210,27 @@ def match_sequence(query: np.ndarray, index: Index) -> list[dict]:
     query = _active_sign(query)
     if not index.paths or len(query) < 8:
         return []
-    segments = _segments(query, index.words)
+    paths = events.shortlist(events.bounds(query, index.projection), list(index.paths))
+    if not paths:
+        return []
+    ids = sorted({word for path in paths for word in path})
+    position = {word: i for i, word in enumerate(ids)}
+    compact = [tuple(position[word] for word in path) for path in paths]
+    segments = _segments(query, index.words[ids], compact)
     # Viterbi over the corpus prefix tree: consume the entire active stream,
     # including repeats. Never translate a partial match or choose punctuation
     # from gestures that have several recorded Vietnamese gloss readings.
     n = len(query)
     prefixes = {(): np.r_[0., np.full(n, np.inf)]}
     ranked = []
-    for path, options in index.paths.items():
+    for path in paths:
         for k, word in enumerate(path):
             if path[:k + 1] not in prefixes:
-                costs = prefixes[path[:k]][:, None] + segments[word]
+                costs = prefixes[path[:k]][:, None] + segments[position[word]]
                 prefixes[path[:k + 1]] = costs.min(axis=0)
         score = prefixes[path][n] / n
         if score <= .17:
-            ranked.append((score, options))
+            ranked.append((score, index.paths[path]))
     ranked.sort(key=lambda item: item[0])
     if not ranked or len(ranked) > 1 and ranked[1][0] - ranked[0][0] < .025:
         return []
@@ -204,14 +238,18 @@ def match_sequence(query: np.ndarray, index: Index) -> list[dict]:
 
 
 def decode(frames: np.ndarray, times: np.ndarray, index: Index) -> list[dict]:
+    return decode_track(motion.normalized(frames, times), times, index)
+
+
+def decode_track(track: np.ndarray, times: np.ndarray, index: Index) -> list[dict]:
     # A pause with captured frames can separate signs. An outage can hide a
     # complete movement; neither branch should infer it by interpolation.
     if len(times) > 1 and np.diff(times).max() > min(.5, (times[-1] - times[0]) / 2):
         raise ValueError('Đoạn ghi bị gián đoạn. Hãy ký lại cả câu.')
-    query = motion.features(frames, times, sequence=True)
+    query = motion.resample(track, times, sequence=True)
     if index.roles:
         try:
-            gesture = motion.features(frames, times)
+            gesture = motion.resample(track, times)
         except ValueError:
             # The validated sequence can contain pauses long enough to lose
             # the hands on the fixed 24-phase grid for a single movement.

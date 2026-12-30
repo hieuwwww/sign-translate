@@ -86,12 +86,17 @@ class SentenceTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.headers['cache-control'], 'no-store')
         options = response.json()['suggestions']
+        draft = response.json()['signwriting']
+        self.assertTrue(draft['fsw'].startswith('M'))
+        self.assertEqual(len(draft['times']), len(draft['fsw'].split()))
         self.assertEqual([o['text'] for o in options], ['Tôi không biết.', 'Tôi không biết à?'])
         self.assertEqual(options[0]['labels'], ['TÔI', 'BIẾT', 'KHÔNG'])
         self.assertEqual(options[0]['method'], 'sequence')
         self.assertEqual(client.post('/api/sentence', json=example(c, b, a)).json()['suggestions'][0]['text'], 'Không biết tôi.')
         for wrong in (example(a), example(a, b), example(c, c, c), example(path(2, 3))):
-            self.assertEqual(client.post('/api/sentence', json=wrong).json()['suggestions'], [])
+            result = client.post('/api/sentence', json=wrong).json()
+            self.assertEqual(result['suggestions'], [])
+            self.assertTrue(result['signwriting']['fsw'])
 
     def test_missing_words_cannot_shorten_a_sentence_and_input_is_bounded(self):
         a = path(-1, -.6)

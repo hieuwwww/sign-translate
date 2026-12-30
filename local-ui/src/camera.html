@@ -107,4 +107,24 @@
       <p class="hint">Tối đa ba từ có chuyển động gần nhất sẽ hiện ở đây. Bạn có thể xem mẫu, chọn từ hoặc ký lại.</p>
     }
   }
+  @if (draft(); as sw) {
+    <details class="signwriting">
+      <summary>SignWriting nháp · {{ sw.boxes.length }} sự kiện</summary>
+      <p class="hint">Mỗi hình ghi lại một thời điểm của bàn tay, nhìn từ phía người ký. Hướng và hình tay chỉ là ước lượng từ ảnh phẳng. Chưa ghi nét mặt.</p>
+      <ol tabindex="0" aria-label="Sự kiện theo thời gian, tính bằng giây">
+        @for (box of sw.boxes; track $index) {
+          <li>
+            <svg [attr.viewBox]="box.view" aria-hidden="true">
+              @for (mark of box.marks; track $index) {
+                <text class="fill" [attr.x]="mark.x" [attr.y]="mark.y">{{ mark.fill }}</text>
+                <text [attr.x]="mark.x" [attr.y]="mark.y">{{ mark.line }}</text>
+              }
+            </svg>
+            {{ box.time }} s
+          </li>
+        }
+      </ol>
+      <details><summary>Mã FSW của lượt ký</summary><code>{{ sw.fsw }}</code></details>
+    </details>
+  }
 </div>

@@ -63,7 +63,19 @@ assert.equal(digest(original), 'df165e3ec644311721665c3bda084f8463465ee6598fa38b
       const duration = await page.evaluate(() => window.durationAtLoad);
       assert.equal(data.times.length, Math.ceil(duration * 15));
       assert.ok(data.times.every((t, i) => Math.abs(t - (i + .5) * duration / data.times.length) < 1e-6));
-      const {suggestions} = await (await request.response()).json();
+      const {suggestions, signwriting} = await (await request.response()).json();
+      assert.ok(signwriting?.fsw.startsWith('M'), 'Thiếu chuỗi SignWriting của lượt vừa ký');
+      assert.equal(signwriting.times.length, signwriting.fsw.split(' ').length);
+      assert.ok(signwriting.times.every((t, i) => data.times.includes(t) && (!i || t > signwriting.times[i - 1])));
+      const draft = page.locator('.signwriting');
+      await draft.locator('summary').first().click();
+      assert.equal(await draft.locator('svg').count(), signwriting.times.length);
+      // A solid glyph has a visible outline but may have no background fill.
+      assert.ok(await draft.locator('svg text:not(.fill)').evaluateAll(async nodes => {
+        await document.fonts.ready;
+        return nodes.length && document.fonts.check('30px SuttonLine') && nodes.every(node => node.getBBox().width > 0);
+      }));
+      assert.equal(await draft.locator('code').textContent(), signwriting.fsw);
       if (expected) {
         assert.equal(await alert.textContent(), '');
         assert.equal(await page.locator('.suggestion strong').first().innerText(), expected);
@@ -75,7 +87,7 @@ assert.equal(digest(original), 'df165e3ec644311721665c3bda084f8463465ee6598fa38b
         assert.deepEqual(suggestions, []);
         assert.match(await alert.textContent(), /Chưa nhận ra câu/);
       }
-      const item = {code, sha256: digest(buffer), duration, frames: data.frames.length, endpoint, suggestions};
+      const item = {code, sha256: digest(buffer), duration, frames: data.frames.length, endpoint, suggestions, events: signwriting.times.length};
       cases.push(item);
       console.log(JSON.stringify(item));
       if (evidence) await page.screenshot({path: path.join(evidence, `${endpoint}-${code}.png`), fullPage: true});
@@ -91,6 +103,7 @@ assert.equal(digest(original), 'df165e3ec644311721665c3bda084f8463465ee6598fa38b
       await button('Mở MP4').waitFor();
       assert.equal(await page.evaluate(() => window.urls.size), 0);
       assert.equal(await page.locator('.suggestion').count(), 0);
+      assert.equal(await draft.count(), 0);
     };
     await page.goto(origin + '/sign/translate/');
     await button('Đổi chiều').click();
@@ -176,8 +189,12 @@ assert.equal(digest(original), 'df165e3ec644311721665c3bda084f8463465ee6598fa38b
     assert.equal(requests.at(-1).url(), origin + '/api/sentence');
     assert.equal(await alert.textContent(), '');
     assert.equal(await page.locator('.suggestion strong').first().innerText(), 'Bạn ấy yêu tôi.');
-    const webcam = {frames: requests.at(-1).postDataJSON().frames.length, result: await page.locator('.suggestion strong').first().innerText()};
+    const webcam = {frames: requests.at(-1).postDataJSON().frames.length, result: await page.locator('.suggestion strong').first().innerText(),
+      events: await page.locator('.signwriting svg').count()};
+    assert.ok(webcam.events > 1);
     await button('Tắt camera').click();
+    await button('Bật camera').waitFor();
+    assert.equal(await page.locator('.signwriting').count(), 0);
     assert.ok(await page.evaluate(() => !window.stream.active));
     assert.deepEqual(outside, []);
     assert.deepEqual(errors, []);

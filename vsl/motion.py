@@ -188,7 +188,13 @@ def costs(query: np.ndarray, values: np.ndarray) -> tuple[np.ndarray, np.ndarray
     return np.where(common, np.minimum(wrist + 1.5 * fingers, 0.65), 0.55 * union), union
 
 
-def suggest(query: np.ndarray, candidates: list, values: np.ndarray) -> list[dict]:
+def suggest(query: np.ndarray, candidates: list, values: np.ndarray,
+            projection: events.Projection | None = None) -> list[dict]:
+    if projection is not None:
+        lower = events.bounds(query, projection, aligned=True)
+        possible = np.flatnonzero(lower <= MAX_DISTANCE + 1e-5)
+        candidates = [candidates[i] for i in possible]
+        values = values[possible]
     cost, union = costs(query, values)
     distances = cost.sum(axis=(1, 2)) / np.maximum(1, union.sum(axis=(1, 2)))
     common = (values[..., 0] > 0) & (query[..., 0] > 0)

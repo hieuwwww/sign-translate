@@ -82,7 +82,9 @@ class MotionTests(PairCase):
         def post(points, t=times):
             return client.post('/api/suggest', json={'frames': points.tolist(), 'times': t.tolist()})
 
-        results = post(frames, times * 0.8).json()['suggestions']
+        response = post(frames, times * 0.8).json()
+        self.assertTrue(response['signwriting']['fsw'].startswith('M'))
+        results = response['suggestions']
         self.assertEqual([r['word'] for r in results], ['ông bà'])
         self.assertEqual(results[0]['id'], 'D0151B')
         self.assertEqual(client.get('/api/videos/' + results[0]['video_id'] + '.mp4').status_code, 200)
