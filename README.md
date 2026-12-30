@@ -8,6 +8,8 @@ Thử **Tôi không uống nước.** để xem `TÔI → NƯỚC → UỐNG →
 
 Thử tải [video QIPEDC D0140](https://qipedc.moet.gov.vn/videos/D0140.mp4), chọn **Cả câu → Mở MP4**. Với các mẫu QIPEDC đã nhập, kết quả mong đợi là **“Bạn ấy yêu tôi.”** Đây là thử nghiệm trong tập câu giới hạn. Xem [phép đối chứng và cách chạy lại](docs/research/vsl-reverse.md) và [báo cáo toàn dự án](docs/vsl-slides.html) (tải HTML để trình chiếu ngoại tuyến).
 
+Mở **SignWriting nháp** dưới kết quả để xem hình tay và mũi tên theo thời gian. Chọn **Mã FSW của lượt ký** để xem chuỗi văn bản. Ngay cả khi không tìm được gợi ý, một lượt đủ điểm vẫn có thể xem lại bản nháp. Đây là ước lượng từ ảnh phẳng, chưa ghi nét mặt, chiều sâu hay tiếp xúc. Xem [cách mã hóa, lọc mẫu và kết quả thử](docs/research/vsl-events.md).
+
 ## Mở app
 
 [Dựng lần đầu bằng Docker Compose](DOCKER.md#1-lấy-mã-và-dựng-lần-đầu) để tải dữ liệu và tạo từ điển. Nếu đã có từ điển pose B2 trở lên, cập nhật tại gốc repo:
@@ -16,12 +18,12 @@ Thử tải [video QIPEDC D0140](https://qipedc.moet.gov.vn/videos/D0140.mp4), c
 export VSL_UID="$(id -u)" VSL_GID="$(id -g)"
 docker compose build frontend vsl
 docker compose run --rm vsl prepare-qipedc  # bỏ qua nếu đã có danh mục B3
-docker compose run --rm vsl prepare-motion  # cần lập lại nếu đang dùng chỉ mục v1 hoặc v2
+docker compose run --rm vsl prepare-motion  # tạo cả chỉ mục từ và SignWriting cho kho hiện có
 docker compose run --rm vsl prepare-grammar
 docker compose up -d --wait --force-recreate api frontend
 ```
 
-Chỉ mục webcam v3 nhận cả mẫu **mẹ** (`W02110`) nếu đã nhập video và pose. Khi nâng cấp, `prepare-motion` dùng lại pose trên máy. API đọc chỉ mục khi khởi động.
+`prepare-motion` dùng lại pose trên máy, ghi `.vsl/signwriting.jsonl` cho từng bản quay hợp lệ và `.vsl/motion.npz` cho mẫu từ dùng để nhận dạng, gồm **mẹ** (`W02110`) nếu đã nhập. Xem `missing_drafts` và `skipped` để biết lý do thiếu. API đọc chỉ mục khi khởi động. Lượt ký thử từ webcam hay MP4 không được thêm vào kho.
 
 Mở **[trang dịch cục bộ](http://127.0.0.1:8080/sign/translate/)**. Chọn một ví dụ hoặc tự nhập rồi nhấn **Dịch** (`Ctrl+Enter`). Dùng **Xóa** để bắt đầu lại. Khi sửa chữ, app dừng kết quả cũ. Bạn có thể mở hoặc thả tệp `.pose` để xem riêng trong trình duyệt.
 

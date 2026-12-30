@@ -27,7 +27,7 @@
   h1 .green { display: block; }
   h2 { font-size: 3.7rem; letter-spacing: -.035em; }
   h3 { font-size: 2.15rem; letter-spacing: -.015em; }
-  p, td, li { text-wrap: pretty; }
+  p, td, li, figcaption { text-wrap: pretty; }
   strong, b { font-weight: 700; } b, .green { color: var(--teal); }
   .accent { color: var(--orange); }
   .label { font-weight: 680; font-size: 1.36rem; letter-spacing: .025em; }
@@ -43,7 +43,6 @@
   .line { display: grid; grid-template-columns: 1fr 2fr; gap: 2rem; align-items: baseline; padding: 1.55rem 0; }
   .line + .line { border-top: 1px solid var(--line); }
   .line p + p, .line h3 + p, h3 + p, figcaption { margin-top: .55rem; }
-  .big { display: block; font-size: 5rem; line-height: 1.06; font-weight: 750; letter-spacing: -.035em; }
   .gloss { letter-spacing: .018em; font-size: 2.35rem; line-height: 1.45; color: var(--teal); font-weight: 720; }
   svg { display: block; width: 100%; overflow: visible; }
   svg text { font-family: inherit; fill: currentColor; }
@@ -72,16 +71,9 @@
   .rules td:nth-child(2) { font-weight: 680; color: var(--teal); }
   .rules td:last-child { font-size: 1.52rem; }
   .compare { grid-template-columns: 1fr 1.25fr; }
-  .bar { display: grid; grid-template-columns: 6rem 1fr 6.8rem; gap: 1.35rem; align-items: center; }
-  .bar strong { font-size: 2.15rem; text-align: right; }
-  .track { background: var(--sand); display: block; height: 1.4rem; }
-  .track span { height: 100%; display: block; background: currentColor; }
-  .totals { display: flex; align-items: baseline; gap: 1.2rem; }
-  .totals .big { font-size: 4.5rem; }
-  .equation { display: flex; gap: 1.5rem; align-items: center; margin-bottom: 1.3rem; }
-  .equation ~ .line { padding-block: .75rem; }
-  .equation > span { flex: 1; font-size: 1.65rem; }
-  .equation > strong { font-size: 2.7rem; color: var(--muted); }
+  .flow { display: flex; flex-wrap: wrap; gap: .5em; align-items: center; margin-bottom: 1.25rem; color: var(--teal); font-weight: 720; font-size: 2.15rem; }
+  .flow span { color: var(--orange); }
+  .events figcaption { margin-top: 1.3rem; }
   .face, .limits { grid-template-columns: 2fr 3fr; }
   .face svg { max-height: 26rem; }
   .diagram { font-size: 22px; font-weight: 600; }
@@ -90,7 +82,8 @@
   .example { padding-block: 1.5rem; border-block: 1px solid var(--line); }
   .example .lead { font-weight: 670; font-size: 2.8rem; }
   .sources { list-style: none; padding: 0; font-size: 1.53rem; columns: 2; column-gap: 4rem; }
-  .sources li { padding-block: 1.05rem; break-inside: avoid; border-block-end: 1px solid var(--line); }
+  .sources li { padding-block: .72rem; break-inside: avoid; border-block-end: 1px solid var(--line); }
+  .sources :is(a, code), .note code { overflow-wrap: anywhere; }
   a { color: var(--teal); text-decoration-thickness: 1px; text-underline-offset: .18em; }
   a:hover { color: var(--orange); }
   nav { border-top: 1px solid var(--line); position: relative; }
@@ -130,14 +123,9 @@
     .byline { flex-direction: column; gap: 1rem; }
     .order { width: 100%; } .order svg { font-size: 38px; }
     .steps li { padding-left: 3.35rem; }
-    .big { font-size: 4.2rem; }
     table { font-size: 1.54rem; } th, td { padding: .9rem .42rem .9rem 0; }
     .rules td:last-child, th { font-size: 1.33rem; }
-    .bar { grid-template-columns: 5rem 1fr 6rem; gap: 1rem; }
-    .bar strong { font-size: 1.92rem; }
-    .equation { display: grid; grid-template-columns: auto 1fr; gap: .9rem; }
-    .equation span { display: flex; align-items: baseline; gap: 1rem; grid-column: 2; }
-    .equation .big { font-size: 2.9rem; } .equation > strong { font-size: 2rem; }
+    .flow { font-size: 1.92rem; }
     .example .lead { font-size: 2.3rem; }
     .tools { gap: 2px; padding: .4rem .6rem; }
     .tools span, .tools button { padding-inline: .4em; }
@@ -161,9 +149,9 @@
       <div>
         <h1>Dịch hai chiều <span class="green">Tiếng Việt ↔ VSL</span></h1>
         <p>Tra và xem ngôn ngữ ký hiệu Việt Nam (VSL) từ văn bản. Nhận gợi ý tiếng Việt khi ký trước webcam hoặc mở video.</p>
-        <p class="label">Báo cáo dự án · 30/12/2026</p>
+        <p class="label">Báo cáo dự án · Từ chuyển động đến lời ký</p>
       </div>
-      <svg viewBox="0 0 440 435" role="img" aria-label="Minh họa 21 điểm khớp trên một bàn tay mở, từ cổ tay tới năm đầu ngón.">
+      <svg viewBox="0 0 440 435" role="img" aria-label="Minh họa các khớp trên một bàn tay mở, từ cổ tay tới đầu ngón.">
         <ellipse cx="217" cy="233" rx="195" ry="184" fill="var(--mist)"/>
         <path d="M174 414 C173 366 135 339 103 308 L36 239 Q14 217 29 207 Q42 198 62 209 L124 250 Q136 251 131 225 L103 80 Q102 59 120 60 Q134 60 140 78 L175 198 Q179 210 184 198 L177 36 Q177 14 195 13 Q213 12 215 36 L229 191 Q233 205 237 192 L263 51 Q268 33 286 36 Q304 41 300 65 L278 211 Q276 228 288 218 L344 113 Q355 93 371 101 Q386 108 379 126 L335 239 C323 274 321 302 295 335 Q272 364 276 414" fill="var(--paper)" stroke="var(--ink)" stroke-width="3.6" stroke-linecap="round"/>
         <g fill="none" stroke="var(--teal)" stroke-width="4.5" stroke-linejoin="round">
@@ -181,7 +169,7 @@
         <text x="338" y="376" font-size="20" font-weight="600">Cổ tay</text>
       </svg>
     </div>
-    <p class="note byline"><span>Ưu tiên miền Bắc · Mốc thử nghiệm: Thái Nguyên</span><span>Sơ đồ 21 điểm bàn tay [7]</span></p>
+    <p class="note byline"><span>Ưu tiên miền Bắc · Mốc thử nghiệm: Thái Nguyên</span><span>Sơ đồ các khớp bàn tay [7]</span></p>
     <template>Đây là nguyên mẫu chạy trên máy cá nhân. Ta sẽ đi từ nhu cầu giao tiếp đến cách xây kho dữ liệu, trình diễn hai chiều rồi xem kết quả và những chỗ cần người Điếc kiểm chứng. Hình bàn tay minh họa cách biểu diễn chuyển động, không biểu thị một từ cụ thể.</template>
   </section>
 
@@ -210,23 +198,23 @@
           <rect y="166" width="510" height="82" fill="var(--sand)"/>
           <g text-anchor="middle">
             <text x="255" y="34">Trình duyệt · Angular</text><text x="255" y="62" font-size="19">Nhập chữ, đọc video, hiển thị kết quả</text>
-            <text x="255" y="200">API · Python / FastAPI</text><text x="255" y="228" font-size="19">Tra cứu, xếp nhãn, so chuyển động</text>
-            <text x="255" y="326">Kho trên máy · .vsl/</text><text x="255" y="354" font-size="19">Mẫu ký, chỉ mục, mô hình ngôn ngữ</text>
+            <text x="255" y="200">API · Python / FastAPI</text><text x="255" y="228" font-size="19">Xếp nhãn, mã hóa sự kiện, so khớp</text>
+            <text x="255" y="326">Kho trên máy · .vsl/</text><text x="255" y="354" font-size="19">Video, pose, bản nháp SignWriting, chỉ mục</text>
           </g>
           <path d="M14 94v55m-8-9 8 10 8-10 M255 294v-34m-8 9 8-10 8 10" stroke="var(--orange)" fill="none" stroke-width="3"/>
           <path d="M496 153V95m-8 9 8-10 8 10" stroke="var(--teal)" fill="none" stroke-width="3"/>
           <g font-size="18"><text x="33" y="118" class="accent">Văn bản hoặc</text><text x="33" y="142" class="accent">điểm và thời gian</text>
-          <text text-anchor="end" x="478" y="118" class="green">Pose, video mẫu</text><text text-anchor="end" x="478" y="142" class="green">hoặc gợi ý chữ</text></g>
+          <text text-anchor="end" x="478" y="118" class="green">Pose, video mẫu</text><text text-anchor="end" x="478" y="142" class="green">hoặc gợi ý và bản nháp</text></g>
         </svg>
       </figure>
       <div class="stack">
         <div><h3>Trình duyệt giữ hình ảnh</h3><p>MediaPipe [1] [7] tìm vai và bàn tay. Khi nhận dạng, API chỉ nhận các điểm theo thời gian.</p></div>
-        <div><h3>Hai chiều dùng chung kho mẫu</h3><p>Chiều xuôi phát lại chuyển động. Chiều ngược so sánh chuyển động với đặc trưng đã tính từ kho.</p></div>
+        <div><h3>Hai chiều dùng chung bản quay</h3><p>Văn bản dẫn tới video hoặc pose. Khi người dùng ký, hệ thống so chuyển động với mẫu và trả về gợi ý kèm SignWriting nháp.</p></div>
         <div><h3>Triển khai bằng Docker Compose</h3><p>Giao diện và API chạy cùng máy. API chỉ đọc kho do công cụ dòng lệnh chuẩn bị.</p></div>
       </div>
     </div>
     <p class="note">Sau khi chuẩn bị mô hình và mẫu, có thể dịch ngoại tuyến. Người dùng có thể chủ động mở video từ điển chưa có trên máy qua mạng.</p>
-    <template>Mở 127.0.0.1:8080/sign/translate/. Giao diện đi qua nginx đến các tuyến /api/translate, /api/dictionary, /api/videos, /api/suggest và /api/sentence. Công cụ dòng lệnh nạp dữ liệu ngoài phiên dịch, API đọc chỉ mục khi khởi động. Không dùng tên tệp hoặc âm thanh để suy câu.</template>
+    <template>Trình duyệt đọc video tại máy. API chỉ tiếp nhận các điểm cơ thể hoặc văn bản, rồi trả kết quả qua cùng một địa chỉ. Khi chuẩn bị dữ liệu, công cụ dòng lệnh tạo chỉ mục từ pose. API đọc các mẫu hợp lệ khi khởi động.</template>
   </section>
 
   <section>
@@ -234,14 +222,14 @@
     <table class="center" aria-label="Nguồn dữ liệu và phạm vi sử dụng cục bộ">
       <thead><tr><th>Nguồn</th><th>Phần đã xử lý</th><th>Vai trò trong dự án</th></tr></thead>
       <tbody>
-        <tr><td><strong>ViSign-v1 [5]</strong></td><td>94 clip chính diện, 84 nhãn</td><td>Mẫu ký rời tại Thái Nguyên để tra, ghép và so chuỗi.</td></tr>
-        <tr><td><strong>QIPEDC [6]</strong></td><td>534 mã miền Bắc và 2.759 mã không ghi vùng</td><td>Mở rộng từ điển, đối chiếu bản quay và hướng chuyển động.</td></tr>
-        <tr><td><strong>Vie10k và VSL10k [3] [4]</strong></td><td>10.000 cặp câu và chuỗi nhãn</td><td>Tìm cấu trúc, đối chiếu với luận án [2] và đo mức khớp.</td></tr>
+        <tr><td><strong>ViSign-v1 [5]</strong></td><td>Video ký rời, góc chính diện</td><td>Tra, ghép và so chuỗi ký hiệu tại Thái Nguyên.</td></tr>
+        <tr><td><strong>QIPEDC [6]</strong></td><td>Mẫu miền Bắc và mẫu không ghi vùng</td><td>Mở rộng từ điển, đối chiếu bản quay và hướng chuyển động.</td></tr>
+        <tr><td><strong>Vie10k và VSL10k [3] [4]</strong></td><td>Câu tiếng Việt đi kèm chuỗi nhãn</td><td>Tìm cấu trúc, đối chiếu với luận án [2] và kiểm tra cách xếp nhãn.</td></tr>
         <tr><td><strong>Video đóng góp</strong></td><td>Từng đoạn của một người ký</td><td>Bổ sung câu ký liền khi có quyền xử lý và người duyệt.</td></tr>
       </tbody>
     </table>
     <p class="note"><strong>Quyền và vùng:</strong> kho QIPEDC dùng cho thử nghiệm cục bộ. Mã không ghi vùng không mặc nhiên đại diện cho Thái Nguyên.</p>
-    <template>Nhãn là cách ghi ký hiệu bằng chữ, không thay thế bản quay. Đếm riêng mã và nhãn vì có nhiều bản quay cùng chữ. Các con số là phần dữ liệu dự án đã chọn, không phải toàn bộ các bộ dữ liệu. Kho thử không được đưa vào Git cùng mã nguồn.</template>
+    <template>Nhiều bản quay có thể cùng nhãn nhưng khác vùng hoặc khác nghĩa. Vì vậy hệ thống theo dõi từng bản quay. Phần ngữ liệu văn bản giúp kiểm tra trật tự ký hiệu chứ không cho biết tay đã di chuyển ra sao.</template>
   </section>
 
   <section>
@@ -253,14 +241,14 @@
         <li><strong>Kiểm tra trước khi đưa vào kho</strong><p>Kiểm khung hình, tay và mặt. Với mẫu đóng góp, người duyệt xác nhận đúng cặp, nghĩa và vùng.</p></li>
       </ol>
       <div class="stack example">
-        <h3>Kết quả nhập từ điển [6]</h3>
-        <div class="totals"><b class="big">3.289</b><span>/ 3.293 mã</span></div>
-        <p>Có đủ MP4 và pose cho <strong>3.271 nhãn</strong>. Bốn mã bị loại vì không phát hiện bàn tay.</p>
-        <p class="caption">Đạt kiểm tra kỹ thuật chưa có nghĩa là người dùng VSL đã duyệt từng bản quay.</p>
+        <h3>Mỗi mẫu hợp lệ có một chuỗi riêng</h3>
+        <p class="gloss">MP4 → Pose → Sự kiện</p>
+        <p>Khi lập chỉ mục, hệ thống ghi bản nháp SignWriting kèm mốc thời gian, mã bản quay và mã kiểm tra pose.</p>
+        <p class="caption">Một bản quay có thể đủ để xem lại nhưng thiếu chuyển động rõ để làm mẫu nhận dạng.</p>
       </div>
     </div>
     <p class="note">Với video đóng góp, thay đổi nội dung, mốc cắt hoặc nhãn sẽ yêu cầu duyệt lại. Khi rút quyền, loại mẫu khỏi danh mục phục vụ.</p>
-    <template>Ví dụ một cặp đóng góp có nguồn, thông tin quyền, người ký, vùng và mã duyệt gắn với cặp đã xem. Cặp đủ điều kiện cần có điểm mặt. Kiểm tra HTTP cho 3.289 cặp QIPEDC đối chiếu mã băm pose và khả năng đọc từng phần MP4. Có thể đánh dấu loại nếu phát hiện video nhiều người hay mặt bị che.</template>
+    <template>Chạy prepare-motion sau khi nhập kho để tạo lại các chuỗi từ pose đã kiểm tra. Bản ghi SignWriting nằm trong signwriting.jsonl. Chỉ mục nhận dạng dùng dữ liệu số từ pose, không đưa mọi bản quay vào tập đối chiếu. Kiểm tra kỹ thuật không thay thế duyệt nghĩa.</template>
   </section>
 
   <section>
@@ -270,7 +258,7 @@
       <div class="line"><h3>2. Tìm đủ cụm</h3><p>Nếu chưa có nguyên câu, chọn ít đoạn nhất để phủ đủ văn bản. Giữ cụm như <b>“đọc sách”</b> và báo rõ phần còn thiếu.</p></div>
       <div class="line"><h3>3. Xếp và ghép</h3><p>Đổi thứ tự khi cấu trúc rõ, ưu tiên cùng người ký, căn vai và thêm chuyển tiếp. Khi chưa chắc, trình bày từng từ theo thứ tự nhập.</p></div>
     </div>
-    <p class="note">Câu ghép mới có tối đa 12 đoạn, 1.800 khung. Giao diện ghi <strong>“Bản ghép thử · Chưa duyệt nghĩa”</strong> để phân biệt với bản quay thực.</p>
+    <p class="note">Giao diện ghi <strong>“Bản ghép thử · Chưa duyệt nghĩa”</strong> để phân biệt chuyển động ghép từ nhiều đoạn với bản quay nguyên câu.</p>
     <template>Phép tìm cụm dùng quy hoạch động. Hệ thống ưu tiên cụm dài ở đầu nếu số đoạn bằng nhau. Khi nhiều mã trùng chữ, xem từng bản để kiểm nghĩa. Quy tắc đổi thứ tự dùng chỉ số tiếng gốc để chuyển cả cụm đã chọn, không cắt một ký hiệu thành hai phần.</template>
   </section>
 
@@ -290,18 +278,18 @@
           <path d="M365 178 h22 l-11 15z M609 178 h22 l-11 15z M857 178 h22 l-11 15z"/><path fill="var(--orange)" d="M109 178 h22 l-11 15z"/></g>
         <g text-anchor="middle" font-weight="750" class="green"><text x="120" y="237" class="accent">HÔM QUA</text><text x="376" y="237">TÔI</text><text x="620" y="237">NƯỚC</text><text x="868" y="237">UỐNG</text></g>
       </svg>
-      <figcaption>Bảng 3.6 trong luận án [2] đặt bổ ngữ trước động từ trong cấu trúc này.<br>Đưa thời gian lên đầu là quy ước riêng của bản thử nghiệm.</figcaption>
+      <figcaption>Luận án [2] đặt bổ ngữ trước động từ trong cấu trúc này.</figcaption>
     </figure>
-    <p class="note"><strong>Thử cả ba vị trí của “hôm qua”:</strong> đầu, giữa và cuối câu đều cho cùng bản ghép 150 khung hình.</p>
+    <p class="note">Dù <strong>“hôm qua”</strong> đứng đầu, giữa hay cuối câu, hệ thống đều đưa cụm thời gian lên đầu bản ghép này.</p>
     <template>Thử lần lượt “Hôm qua, tôi uống nước”, “Tôi hôm qua uống nước” và “Tôi uống nước hôm qua”. Cả ba cho cùng dữ liệu chuyển động. Với “Tôi không uống nước”, hệ thống giữ phủ định ở cuối: TÔI → NƯỚC → UỐNG → KHÔNG, theo bảng 3.8 [2].</template>
   </section>
 
   <section>
-    <header><h2>Từ 10.000 cặp câu đến luật có điều kiện</h2></header>
+    <header><h2>Từ ngữ liệu song song đến luật có điều kiện</h2></header>
     <div class="center split">
       <ol class="steps">
         <li><strong>Phân tích tiếng Việt</strong><p>VnCoreNLP tách từ, gắn từ loại và tìm quan hệ giữa các từ trên máy.</p></li>
-        <li><strong>Đối chiếu toàn bộ ngữ liệu [3] [4]</strong><p>Gom 5.479 nhóm ứng viên theo cấu trúc. Có 165 nhóm cho nhiều cách chuyển khác nhau.</p></li>
+        <li><strong>Đối chiếu toàn bộ ngữ liệu [3] [4]</strong><p>Gom các câu có cùng cấu trúc và tìm những trường hợp có nhiều cách chuyển khác nhau.</p></li>
         <li><strong>Kiểm tra trước khi áp dụng</strong><p>Đối chiếu luận án [2], kiểm câu mới và giữ phủ định. Chỉ bật luật khi đủ điều kiện.</p></li>
       </ol>
       <div class="stack example">
@@ -310,38 +298,21 @@
         <div><p>Tôi <strong>có</strong> ước mơ.</p><p class="gloss">Tôi có ước mơ</p><p class="caption">Giữ từ chỉ điều mình có.</p></div>
       </div>
     </div>
-    <p class="note">Ví dụ từ dòng 64 và 456. Hệ thống xét số đếm, bổ ngữ, từ hỏi, phủ định và các trường hợp rút gọn theo ngữ cảnh.</p>
-    <template>Trong số các nhóm ứng viên, 409 nhóm có nhiều câu nguồn cùng cách chuyển và không có dòng bị loại; 251 nhóm trong số đó thực sự thay đổi thứ tự hoặc lược từ. Đây là kết quả phân tích lại, chưa xác nhận tương ứng với bộ luật gốc. Khi quan hệ phụ thuộc không rõ hoặc mốc thời gian xung đột, giữ trật tự nhập.</template>
+    <p class="note">Cùng một từ có thể giữ hoặc lược tùy vai trò trong câu. Hệ thống xét cấu trúc thay vì ghi nhớ từng câu ví dụ.</p>
+    <template>Khi quan hệ giữa các từ chưa rõ hoặc các mốc thời gian xung đột, hệ thống giữ thứ tự nhập. Khớp với ngữ liệu giúp kiểm luật, còn độ tự nhiên của bản ký cần người dùng VSL đánh giá.</template>
   </section>
 
-  <section>
-    <header><h2>Thêm 188 câu khớp chuỗi nhãn tham chiếu</h2></header>
-    <div class="center split compare">
-      <div class="stack">
-        <p class="lead">Tỷ lệ khớp tăng từ <strong>26,06%</strong> lên <b>27,94%</b> trên cùng 10.000 dòng [3] [4].</p>
-        <p>Không có câu nào đang khớp chuyển thành lệch sau khi bổ sung luật.</p>
-      </div>
-      <div class="stack">
-        <div class="bar"><span>Trước</span><span class="track" aria-hidden="true"><span style="width:26.06%"></span></span><strong>2.606</strong></div>
-        <div class="bar green"><span>Sau</span><span class="track" aria-hidden="true"><span style="width:27.94%"></span></span><strong>2.794</strong></div>
-        <p class="caption">Mỗi thanh biểu diễn 10.000 câu. So khớp sau khi chuẩn hóa chữ hoa, khoảng trắng và dấu câu.</p>
-        <p><strong>7.206 câu vẫn lệch.</strong> Trong đó, 6.581 câu có bản tham chiếu lược bớt từ so với câu tiếng Việt.</p>
-      </div>
-    </div>
-    <p class="note"><strong>Giới hạn:</strong> ngữ liệu này cũng được dùng để tìm luật. Tỷ lệ khớp không đo độ chính xác dịch VSL trên câu mới.</p>
-    <template>So bản 1df21e0 với f006438. Hệ thống giữ nguyên thứ tự 9.150 dòng và chuyển 850 dòng, trong đó có 288 dòng khớp đích. Ví dụ, dòng 1.340 từ “Bây giờ Nam là người lớn” thành “Bây giờ Nam người lớn”. Tổng 2.794 tính cả các dòng đã khớp khi giữ nguyên. Một số cách lược trong ngữ liệu mâu thuẫn với luận án.</template>
-  </section>
 
   <section>
     <header><h2>Trình diễn: xem và đối chiếu cách ký</h2></header>
     <div class="center split">
       <div class="stack example">
-        <div><p class="label">Có một bản quay trọn vẹn [5]</p><p class="lead">“Xin lỗi”</p><p><b>Pose và Video</b> · 66 khung hình</p></div>
-        <div><p class="label">Ghép thử từ bốn ký hiệu</p><p class="lead">“Tôi không uống nước.”</p><p class="gloss">TÔI → NƯỚC → UỐNG → KHÔNG</p><p class="caption">Chỉ có pose · 193 khung hình</p></div>
+        <div><p class="label">Có bản quay trọn vẹn [5]</p><p class="lead">“Xin lỗi”</p><p><b>Pose và Video</b></p></div>
+        <div><p class="label">Ghép thử từ ký hiệu rời</p><p class="lead">“Tôi không uống nước.”</p><p class="gloss">TÔI → NƯỚC → UỐNG → KHÔNG</p><p class="caption">Chỉ có pose</p></div>
       </div>
       <ol class="steps">
         <li><strong>Nhập “xin lỗi” rồi bấm Dịch</strong><p>Ứng dụng mở Pose trước và tải nền Video của cùng lượt ký.</p></li>
-        <li><strong>Tạm dừng rồi đổi cách xem</strong><p>Hai chế độ giữ cùng vị trí và tốc độ. Có thể xem chậm đến 0,25×. Cuối vòng nghỉ khoảng 0,5 giây.</p></li>
+        <li><strong>Tạm dừng rồi đổi cách xem</strong><p>Hai chế độ giữ cùng vị trí và tốc độ. Có thể xem chậm và nghỉ ngắn giữa các vòng phát.</p></li>
         <li><strong>Thử câu có phủ định</strong><p>Kiểm tra “không” vẫn có mặt ở cuối câu và đọc trạng thái duyệt trước khi dùng.</p></li>
       </ol>
     </div>
@@ -352,15 +323,61 @@
   <section>
     <header><h2>Nhận một từ hoặc cả câu từ webcam và MP4</h2></header>
     <div class="center">
-      <div class="equation" aria-label="Hai vai cộng hai bàn tay, mỗi tay 21 điểm, bằng 44 điểm mỗi khung">
-        <span><b class="big">2</b>điểm vai</span><strong>+</strong><span><b class="big">21</b>điểm tay trái</span><strong>+</strong><span><b class="big">21</b>điểm tay phải</span><strong>=</strong><span><b class="big accent">44</b>điểm mỗi khung</span>
-      </div>
-      <div class="line"><h3>Đổi chiều</h3><p>Chọn <b>Một từ</b> (tối đa 8 giây) hoặc <b>Cả câu</b> (tối đa 16 giây). Để hai vai và hai tay trong khung hình.</p></div>
+      <p class="flow">Webcam hoặc MP4 <span>→</span> Pose <span>→</span> Sự kiện <span>→</span> Gợi ý tiếng Việt</p>
+      <div class="line"><h3>Đổi chiều</h3><p>Chọn <b>Một từ</b> hoặc <b>Cả câu</b>. Để hai vai và hai tay trong khung hình.</p></div>
       <div class="line"><h3>Bật camera</h3><p>Bấm <strong>Bắt đầu ký</strong> rồi <strong>Kết thúc</strong> khi ký xong. Người dùng đánh dấu cả lượt, không phải ngắt sau từng từ.</p></div>
-      <div class="line"><h3>Mở MP4</h3><p>Chọn một tệp tối đa 100 MiB. Trình duyệt đọc khoảng 15 khung/giây. Có thể hủy, phát lại hoặc đóng video.</p></div>
+      <div class="line"><h3>Mở MP4</h3><p>Chọn một lượt ký trong một tệp. Phát lại video rồi mở <strong>SignWriting nháp</strong> để đối chiếu các mốc tay.</p></div>
     </div>
     <p class="note">API cục bộ chỉ nhận tọa độ, độ tin cậy và thời gian. Tên tệp, hình ảnh, âm thanh và điểm mặt ở lại trình duyệt.</p>
-    <template>Tệp MP4 cần dài ít nhất 0,3 giây cho một từ hay 0,5 giây cho cả câu. Mở MP4 không hỏi quyền camera. Dùng H.264 trên Chromium. Khi tắt webcam hay đổi chiều, ứng dụng hủy tác vụ còn chờ. Đoạn đưa vào để nhận dạng không được tự thêm vào kho.</template>
+    <template>Mở MP4 không hỏi quyền camera. Khi tắt webcam hay đổi chiều, ứng dụng hủy tác vụ còn chờ. Đoạn vừa ký không tự thêm vào kho. Nếu có đủ chuyển động nhưng không khớp mẫu, người dùng vẫn xem được bản nháp.</template>
+  </section>
+
+  <section>
+    <header><h2>SignWriting: khi tay đổi hướng</h2></header>
+    <div class="center split events">
+      <figure>
+        <svg viewBox="0 0 480 290" role="img" aria-label="Minh họa từ mẫu mẹ: bàn tay đi lên, chuyển ngang rồi hạ xuống. Mỗi mũi tên đi cùng hình tay tại một mốc khác nhau.">
+          <path d="M42 215 Q98 14 208 67 T430 183" stroke="var(--line)" stroke-width="3" stroke-dasharray="5 9" fill="none"/>
+          <g fill="var(--mist)"><circle cx="80" cy="153" r="63"/><circle cx="235" cy="80" r="63"/><circle cx="396" cy="157" r="63"/></g>
+          <!-- W02110, selected pairs from the local FSW draft. Glyphs from SuttonSignWritingLine.ttf [15].
+            The MIT License, Copyright (c) 2007-2019 Steve Slevinski https://SteveSlevinski.me
+            Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+            The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+            THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. -->
+          <g fill="var(--teal)" fill-rule="evenodd">
+            <path data-key="S15a27" transform="translate(33 126) scale(2.4)" d="M7.3 7.3 14.5 .2H22.8V8.3L15.5 15.6 8.4 22.8 4.3 18.6 .1 14.5Z"/>
+            <path data-key="S15a07" transform="translate(187 53) scale(2.4)" d="M7.3 7.3 14.5 .2H22.8V8.3L15.5 15.6 8.4 22.8 4.3 18.6 .1 14.5ZM20.8 4.8 20.7 2.1H18.1L15.4 2 9.1 8.3 2.9 14.5 5.6 17.3 8.4 20 14.6 13.8 20.8 7.5Z"/>
+            <path data-key="S15a00" transform="translate(361 125) scale(2.4)" d="M3 3Q5.8 .1 6 0Q6.2 .2 9 3L12 6V27H0V6ZM8 4.8Q6.2 2.9 6 2.8Q5.8 3 4 4.8L2 6.8V25H10V6.8Z"/>
+          </g>
+          <g fill="var(--orange)">
+            <path data-key="S22a00" transform="translate(99 135) scale(2.4)" d="M3.3 3.5Q6.3 .3 6.5 .1Q6.7 .3 9.6 3.5L12.8 6.9H11.2L9.6 7V14.8H7.8V7H5.1V14.8H3.3V7L1.7 6.9H.2Z"/>
+            <path data-key="S22a02" transform="translate(249 65) scale(2.4)" d="M3.5 3.3 6.9 .2V1.7L7 3.3H14.7V5.1H7V7.8H14.7V9.6H7L6.9 11.2V12.8L3.5 9.7Q.3 6.7 .1 6.5Q.3 6.2 3.5 3.3Z"/>
+            <path data-key="S22a04" transform="translate(402 139) scale(2.4)" d="M3.3 4V.1H5.1V7.9H7.8V.1H9.6V7.9L11.2 8H12.8L9.6 11.4Q6.7 14.6 6.5 14.8Q6.2 14.6 3.3 11.4L.2 8H1.7L3.3 7.9Z"/>
+          </g>
+          <g font-size="22" text-anchor="middle" font-weight="650"><text x="80" y="266">Nâng tay</text><text x="236" y="266">Đổi hướng</text><text x="396" y="266">Hạ tay</text></g>
+        </svg>
+        <figcaption>Bản nháp “mẹ” [6]. Mỗi mốc có hình tay và mũi tên Sutton [15]. Bố cục minh họa.</figcaption>
+      </figure>
+      <div class="stack">
+        <div><h3>Chọn mốc chuyển động</h3><p>Tay đổi hướng, đổi hình rõ rệt hoặc xuất hiện lại thì bắt đầu sự kiện mới.</p></div>
+        <div><h3>Đọc lại bằng ký tự</h3><p>Mỗi mốc thấy tay có một cụm ký tự Formal SignWriting (FSW) [14] và thời điểm.</p></div>
+        <div><h3>Giữ pose để so chi tiết</h3><p>Bản nháp chỉ ước lượng từ ảnh phẳng. Các khớp giúp phân biệt động tác gần giống nhau.</p></div>
+      </div>
+    </div>
+    <p class="note">Một ký hiệu có thể gồm nhiều sự kiện. Cách mô tả tay tham khảo sign/translate [13], cần người ký kiểm chứng.</p>
+    <template>Tham khảo cách mô tả bàn tay trong sign/translate [13]. Dự án tách sự kiện trên dữ liệu VSL tại máy. Bản nháp cho người xem và các khoảng vị trí dùng để lọc mẫu đều xuất phát từ pose. Bộ nhận dạng không so từng ký tự FSW để suy nghĩa, cũng không tự suy nét mặt hay tiếp xúc.</template>
+  </section>
+
+  <section>
+    <header><h2>Từ sự kiện đến gợi ý tiếng Việt</h2></header>
+    <div class="center">
+      <p class="flow">Lọc mẫu <span>→</span> Tìm ranh giới <span>→</span> Đối chiếu pose <span>→</span> Đọc cả câu</p>
+      <div class="line"><h3>Loại mẫu quá khác</h3><p>Từ mỗi sự kiện, lấy vùng cổ tay và các ngón đã đi qua. Nếu ngay cả vị trí gần nhất cũng quá xa mẫu, hệ thống loại mẫu đó.</p></div>
+      <div class="line"><h3>Giữ đúng thứ tự</h3><p>Quy hoạch động thử nhiều cách chia đoạn. Mỗi ký hiệu có thể nhanh hoặc chậm, nhưng cả chuỗi phải phủ trọn lượt ký.</p></div>
+      <div class="line"><h3>Kiểm lại các khớp</h3><p>So đường đi của cổ tay và tư thế các ngón. Nếu hai chuỗi gần ngang điểm, hệ thống có thể từ chối.</p></div>
+    </div>
+    <p class="note">Trên các chuỗi dài ghép từ kho, bước lọc giúp giảm thời gian xử lý dù có thêm phần tạo bản nháp. Phép đo bắt đầu khi đã có pose.</p>
+    <template>Đây là luồng đối chiếu chuỗi. Với một từ, bộ lọc dùng cùng thông tin nhưng không cần tìm ranh giới giữa các từ. Nhánh động từ có hướng xét riêng hai đầu chuyển động. Thời gian trích điểm trong trình duyệt không nằm trong phép đo này.</template>
   </section>
 
   <section>
@@ -386,29 +403,29 @@
         <figcaption>Minh họa vùng mất điểm khi ảnh bị mờ.</figcaption>
       </figure>
       <div class="stack">
-        <div><h3>So với 2.689 mẫu từ</h3><p>Hệ thống lấy vai làm mốc, chia chuyển động thành 24 bước, so cổ tay và các ngón rồi gợi ý tối đa ba từ.</p></div>
+        <div><h3>So với mẫu từ</h3><p>Sau khi lọc theo sự kiện, hệ thống so đường đi của cổ tay và hình các ngón rồi gợi ý những từ gần nhất.</p></div>
         <div><h3>Phân biệt hai nghĩa của “má” [6]</h3><p><b>W02110</b> có tên tra “mẹ”. W02144 giữ nghĩa bộ phận trên mặt.</p></div>
         <div><h3>Khi tay ở sát má</h3><p>Nếu Holistic thấy cổ tay nhưng mất bàn tay, Hands tìm lại và đối chiếu cả hai cổ tay [1] [7].</p></div>
       </div>
     </div>
-    <p class="note">Trên chín khung làm mờ của W02110, số khung thấy tay tăng từ <strong>0/9 lên 9/9</strong>. Thời gian trung vị tăng từ 98 lên 161 ms/khung.</p>
-    <template>Giữ cùng kho mẫu, chỉ thay cách dò tay. Dùng khung 42 đến 58 cách hai khung, kích thước 640 × 360, làm mờ 1,35 px. Bản gốc vẫn 9/9, bản thu nhỏ tăng từ 8/9 lên 9/9. Trong 2.700 mẫu đủ điều kiện có 11 mẫu thiếu đặc trưng. Khoảng cách tới mẫu không phải xác suất đúng.</template>
+    <p class="note">Với mẫu này, tìm lại bàn tay giúp nhận ra “mẹ” khi ảnh bị mờ. Bước dò bổ sung cũng làm chậm việc đọc video.</p>
+    <template>Mở cùng video ở chế độ từ và chế độ câu. Ở chế độ từ, xem lại mẫu “mẹ” để so với động tác. Ở chế độ câu, ứng dụng có thể hiện bản nháp nhưng không gợi ý câu. Điểm gần nhau không phải xác suất đúng.</template>
   </section>
 
   <section>
     <header><h2>Cả câu: nhận hướng tay hoặc chuỗi ký hiệu</h2></header>
     <div class="center">
       <div class="line route">
-        <div><h3>Động từ có hướng</h3><p class="label">5 bản quay “yêu” [6] · 6 cặp vai</p></div>
+        <div><h3>Động từ có hướng</h3><p class="label">Các bản quay “yêu” trong từ điển [6]</p></div>
         <div><p class="gloss">Ai → YÊU → ai?</p><p>So độ co của các ngón và chuyển động ở hai đầu. Điểm xuất phát gợi ý chủ thể, đích đến gợi ý người nhận.</p></div>
       </div>
       <div class="line route">
-        <div><h3>Chuỗi theo thời gian</h3><p class="label">91 mẫu ViSign [5] · 122 chuỗi</p></div>
+        <div><h3>Chuỗi theo thời gian</h3><p class="label">Mẫu ViSign [5] và trật tự nhãn đã biết</p></div>
         <div><p class="gloss">TÔI → BIẾT → KHÔNG</p><p>Tìm ranh giới từng ký hiệu và cho phép thay đổi tốc độ. Chuỗi phải khớp trọn phần chuyển động quan sát được.</p></div>
       </div>
     </div>
     <p class="note">Nếu hai chuỗi khác nhau gần ngang điểm, hệ thống có thể từ chối. Nếu cùng một chuỗi có nhiều cách đọc, người dùng được xem các lựa chọn.</p>
-    <template>Bộ giải mã ưu tiên đối sánh hướng cho nhóm “yêu”. Nếu chưa khớp, nhánh ViSign nén đoạn ký còn tối đa 96 bước và dùng quy hoạch động để tìm chuỗi có chi phí nhỏ nhất. Mỗi ký hiệu phải khớp pha đầu và cuối; ở giữa cho phép lệch tối đa ba pha trên 24. Đây là các ngưỡng thực nghiệm.</template>
+    <template>Bộ giải mã so động từ có hướng trước. Nếu chưa khớp, nhánh ViSign lọc ứng viên theo sự kiện rồi căn pose trong từng đoạn. Đầu và cuối ký hiệu phải khớp, còn đoạn giữa cho phép tay đi nhanh hoặc chậm hơn mẫu.</template>
   </section>
 
   <section>
@@ -416,36 +433,35 @@
     <div class="center split compare">
       <div class="stack">
         <p><a href="https://qipedc.moet.gov.vn/videos/D0140.mp4" target="_blank" rel="noreferrer">Xem bản gốc D0140 [9]</a><br>QIPEDC ghi loại “Câu” [11].</p>
-        <p>Đổi tên tệp, chọn <strong>Cả câu → Mở MP4</strong>. Từ 4,74 giây video, trình duyệt gửi 72 khung dữ liệu điểm.</p>
+        <p>Đổi tên tệp, chọn <strong>Cả câu → Mở MP4</strong>. Phát lại cùng đoạn qua webcam giả lập cũng cho gợi ý này.</p>
         <div class="example"><p class="label">Gợi ý trên màn hình</p><p class="lead green">Bạn ấy yêu tôi.</p></div>
       </div>
       <figure>
-        <svg viewBox="0 0 580 316" role="img" class="trace" aria-label="Độ lệch ngang của cổ tay phải theo 24 bước. Ở bước 5 cổ tay cách tâm hai vai 1,22 lần bề rộng vai về bên trái ảnh. Từ bước 12 đến 19, cổ tay về gần giữa.">
+        <svg viewBox="0 0 580 316" role="img" class="trace" aria-label="Cổ tay phải lệch về trái ảnh rồi trở về gần tâm hai vai.">
           <path d="M50 32H556 M50 122H556 M50 212H556 M50 266H556" stroke="var(--line)" fill="none"/>
-          <g text-anchor="end" class="axis"><text x="41" y="38">0</text><text x="41" y="128">−0,5</text><text x="41" y="218">−1</text></g>
-          <g class="axis"><text x="50" y="22">Tâm hai vai</text><text x="50" y="295">Bước 1</text><text x="556" y="295" text-anchor="end">24</text></g>
+          <g class="axis"><text x="50" y="22">Tâm hai vai</text><text x="50" y="295">Bắt đầu</text><text x="556" y="295" text-anchor="end">Kết thúc</text></g>
           <polyline points="50,198 72,200 94,225 116,242 138,251 160,233 182,199 204,156 226,114 248,63 270,57 292,48 314,47 336,48 358,48 380,48 402,47 424,47 446,49 468,56 490,70 512,87 534,123 556,144" stroke="var(--teal)" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
           <g fill="var(--orange)"><circle cx="138" cy="251" r="7"/><circle cx="402" cy="47" r="7"/></g>
           <g class="accent" font-weight="700"><text x="184" y="248">Lệch sang trái ảnh</text><text x="402" y="88" text-anchor="middle">Về gần giữa</text></g>
         </svg>
-        <figcaption>Độ lệch ngang của cổ tay phải, tính theo bề rộng vai. Đồ thị lấy từ pose của video gốc, chuẩn hóa về 24 bước.</figcaption>
+        <figcaption>Độ lệch ngang của cổ tay phải so với tâm hai vai, lấy từ pose của video gốc. Đường càng thấp, tay càng lệch về trái ảnh.</figcaption>
       </figure>
     </div>
     <p class="note"><strong>D0140 không nằm trong mẫu nhận dạng.</strong> Nhóm dự án đã xem video khi hiệu chỉnh ngưỡng, nên đây chưa phải phép thử mù.</p>
-    <template>Tải sẵn MP4 nếu trình bày ngoại tuyến. Nguồn có 142 khung, mã SHA-256 bắt đầu bằng df165e3e. Biểu đồ dùng hoành độ cổ tay phải sau chuẩn hóa bằng motion.features từ pose lưu cục bộ, không phải dữ liệu gửi lên API. Dấu âm là bên trái ảnh. Hệ thống còn so các ngón và tung độ. Webcam giả lập phát lại cùng video cũng trả câu này.</template>
+    <template>Tải sẵn MP4 nếu trình bày ngoại tuyến. Đồ thị thể hiện một phần của chuyển động. Hệ thống còn kiểm tra độ cao và hình các ngón. Bản quay có chuỗi SignWriting riêng để xem nhưng không dùng làm đáp án tham chiếu. Webcam giả lập không thay thế thử trực tiếp với người ký.</template>
   </section>
 
   <section>
     <header><h2>Đối chứng: che chữ và đổi người nhận</h2></header>
     <div class="center stack">
       <table class="rules" aria-label="Kết quả MP4 qua Chromium và các mẫu tham chiếu thực tế">
-        <thead><tr><th>MP4 đưa vào</th><th>Gợi ý tiếng Việt</th><th>Khung gửi</th><th>Mẫu đối chiếu</th></tr></thead>
+        <thead><tr><th>MP4 đưa vào</th><th>Gợi ý tiếng Việt</th><th>Mẫu đối chiếu</th></tr></thead>
         <tbody>
-          <tr><td>D0140 đổi tên [9]</td><td>Bạn ấy yêu tôi.</td><td>72</td><td>D0142 + D0138</td></tr>
-          <tr><td>D0140 che chữ, bỏ tiếng</td><td>Bạn ấy yêu tôi.</td><td>72</td><td>D0142 + D0138</td></tr>
-          <tr><td>D0142 [10]</td><td>Bạn ấy yêu bạn.</td><td>39</td><td>D0142</td></tr>
-          <tr><td>D0138 [12]</td><td>Bạn yêu tôi.</td><td>57</td><td>D0138</td></tr>
-          <tr><td>W02110 [6]</td><td>Không gợi ý câu</td><td>55</td><td>Chế độ từ: “mẹ”</td></tr>
+          <tr><td>D0140 đổi tên [9]</td><td>Bạn ấy yêu tôi.</td><td>D0142 + D0138</td></tr>
+          <tr><td>D0140 che chữ, bỏ tiếng</td><td>Bạn ấy yêu tôi.</td><td>D0142 + D0138</td></tr>
+          <tr><td>D0142 [10]</td><td>Bạn ấy yêu bạn.</td><td>D0142</td></tr>
+          <tr><td>D0138 [12]</td><td>Bạn yêu tôi.</td><td>D0138</td></tr>
+          <tr><td>W02110 [6]</td><td>Không gợi ý câu</td><td>Chế độ từ: “mẹ”</td></tr>
         </tbody>
       </table>
       <p>Đầu chuyển động khớp <b>“bạn ấy”</b> của D0142, cuối khớp <b>“tôi”</b> của D0138.</p>
@@ -457,12 +473,12 @@
   <section>
     <header><h2>Kiểm thử hai chiều trên kho cục bộ</h2></header>
     <div class="center">
-      <div class="line"><h3>Tra cứu ViSign [5]</h3><p><b>239 đầu vào</b> có kết quả: 94 đầu vào dùng một clip, 145 câu dùng pose ghép. Dòng 4202 bị cách ly.</p></div>
-      <div class="line"><h3>Phát lại pose</h3><p><b>122/122 chuỗi</b> ghép từ mẫu trong kho khớp thứ tự và cách đọc. Không mẫu nào trong 2.689 mẫu từ bị nhận thành câu.</p></div>
-      <div class="line"><h3>Ghép MP4 rồi đọc lại</h3><p>Trong 5 đoạn ghép, 3 đoạn có một gợi ý đúng, 1 đoạn có hai cách đọc và 1 đoạn không có gợi ý: <strong>“Tôi đi học.”</strong></p></div>
+      <div class="line"><h3>Tra cứu ViSign [5]</h3><p>“Xin lỗi” có cả video và pose. Với “Tôi không uống nước”, ứng dụng ghép pose và giữ ký hiệu phủ định ở cuối.</p></div>
+      <div class="line"><h3>Ghép pose rồi đọc lại</h3><p>Hệ thống nhận đúng thứ tự của các chuỗi đã thử. Các mẫu từ riêng lẻ trong phép kiểm không bị tách nhầm thành câu.</p></div>
+      <div class="line"><h3>Ghép MP4 rồi đọc lại</h3><p>Hệ thống gợi ý được “Tôi đang ở nhà” và “Xin lỗi, tôi đã không biết tên của bạn”, nhưng từ chối “Tôi đi học” và “Tôi không biết” trong lượt thử này.</p></div>
     </div>
-    <p class="note"><strong>Cách hiểu số liệu:</strong> các đoạn ghép dùng lại ký hiệu rời. Chúng kiểm tra phần mềm và cách nối đoạn, không đo độ chính xác trên người ký mới.</p>
-    <template>Tập tra có 158 câu và 81 nhãn ngoài tập câu. Phép thử MP4 ghép dùng ba clip của S010 mỗi lượt. Dòng 201, 279, 699 lần lượt cho “Tôi đọc được”, “Tôi đang ở nhà”, “Tôi sẽ không đi”. Dòng 281 có hai cách đọc; dòng 122 bị từ chối. Kết quả này khác phép thử trên pose vì có bước mã hóa video và dò lại bàn tay.</template>
+    <p class="note">Khi mở MP4, trình duyệt phải tìm lại tay trên từng khung. Kết quả có thể khác với khi dùng trực tiếp pose đã lưu.</p>
+    <template>Đây là phép kiểm phần mềm từ các mẫu rời có sẵn, chưa đo độ chính xác trên người ký mới. Khi đưa cùng dữ liệu điểm của các lượt bị từ chối vào bộ giải mã cũ và mới, kết quả giống nhau. Chưa xác định chính xác nguyên nhân các lần từ chối.</template>
   </section>
 
   <section>
@@ -472,22 +488,22 @@
         <p class="gloss">TÔI → BIẾT → KHÔNG</p>
         <p class="lead">“Tôi không biết.”</p>
         <p class="lead">“Tôi không biết à?”</p>
-        <p class="caption">Cùng chuỗi nhãn [3] [4]. Giao diện giữ cả hai cách đọc để người dùng chọn.</p>
+        <p class="caption">Cùng chuỗi nhãn [3] [4]. Khi nhận ra chuỗi này từ pose ghép, hệ thống giữ cả hai cách đọc.</p>
       </div>
       <div class="stack">
-        <div><h3>Thiếu nét mặt</h3><p>Cả 4.583 khung ViSign đã trích đều thiếu điểm mặt. Làm mờ vùng mắt còn có thể che cả ngón tay.</p></div>
-        <div><h3>Đổi bên tay</h3><p>Ảnh phản chiếu của W02110 vẫn thấy tay ở 9/9 khung nhưng gợi ý đầu là <strong class="accent">“mũm mĩm”</strong> thay vì “mẹ”.</p></div>
+        <div><h3>Thiếu nét mặt</h3><p>Pose ViSign ở kho thử thiếu điểm mặt. Làm mờ mắt còn có thể che ngón tay. Bản nháp chưa mô tả biểu cảm, tiếp xúc hay chiều sâu.</p></div>
+        <div><h3>Đổi bên tay</h3><p>Với ảnh phản chiếu của W02110, máy vẫn thấy tay nhưng từng gợi ý <strong class="accent">“mũm mĩm”</strong> thay vì “mẹ”.</p></div>
         <div><h3>Ngoài kho mẫu</h3><p>Câu mới có thể thiếu từ, bị từ chối hoặc nhận nhầm. Cần người dùng VSL kiểm tra nghĩa và nhịp chuyển.</p></div>
       </div>
     </div>
     <p class="note">Ba cách đặt “hôm qua” cũng cho cùng chuỗi nhãn. Chỉ đảo ngược thứ tự từ không đủ để khôi phục nguyên câu tiếng Việt.</p>
-    <template>Dòng 281, 5361 và 5596 dùng cùng chuỗi nhãn. Hệ thống chưa dùng nét mặt ở chiều nhận dạng. Nội suy điểm không thay thế bằng chứng từ video. Cần kiểm riêng tay sát má, hướng song song với màn hình, ảnh phản chiếu, khoảng cách và ánh sáng.</template>
+    <template>Người đối thoại có thể hỏi lại: “Bạn đang kể hay đang hỏi?”. Bản nháp giúp đối chiếu tay nhưng chưa đủ để trả lời thay người ký. Cần kiểm riêng tay sát má, ảnh phản chiếu, khoảng cách và ánh sáng.</template>
   </section>
 
   <section>
     <header><h2>Lộ trình: kiểm chứng với người dùng VSL</h2></header>
     <div class="center">
-      <div class="line"><h3>Ghi hình có đồng thuận</h3><p>Ưu tiên câu tự nhiên từ nhiều người ký miền Bắc. Lưu nhãn, nghĩa, nét mặt và vùng. Mời người Điếc duyệt câu ghép và bản quay.</p></div>
+      <div class="line"><h3>Ghi hình có đồng thuận</h3><p>Ưu tiên câu tự nhiên từ nhiều người ký miền Bắc. Mời người Điếc kiểm tra bản quay, từng hình tay trong bản nháp và nghĩa của câu ghép.</p></div>
       <div class="line"><h3>Thử mô hình chuỗi</h3><p>Dự kiến mã hóa tay, tư thế và nét mặt theo thời gian. Thử CTC [8] để học thứ tự nhãn khi chưa biết ranh giới từng ký hiệu.</p></div>
       <div class="line"><h3>Đánh giá độc lập</h3><p>Tách người ký giữa tập học và tập kiểm tra. Đo lỗi thêm, thiếu, thay nhãn, tỷ lệ từ chối và độ trễ. Đánh giá cả nghĩa và độ tự nhiên.</p></div>
     </div>
@@ -508,11 +524,14 @@
       <li><a href="https://arxiv.org/abs/2003.13830" rel="noreferrer" target="_blank">[8] Camgoz và cộng sự (2020) · Sign Language Transformers</a></li>
       <li><a href="https://qipedc.moet.gov.vn/videos/D0140.mp4" rel="noreferrer" target="_blank">[9] QIPEDC · D0140 · Bạn ấy yêu tôi</a></li>
       <li><a href="https://qipedc.moet.gov.vn/videos/D0142.mp4" rel="noreferrer" target="_blank">[10] QIPEDC · D0142 · Bạn ấy yêu bạn</a></li>
-      <li>[11] qipedc.moet.gov.vn · Tra nhãn qua <code>POST /dictionary/getAll</code> · group=20</li>
+      <li>[11] QIPEDC · Danh mục nhãn và loại mục từ (POST)</li>
       <li><a href="https://qipedc.moet.gov.vn/videos/D0138.mp4" rel="noreferrer" target="_blank">[12] QIPEDC · D0138 · Bạn yêu tôi</a></li>
+      <li><a href="https://github.com/sign/translate/tree/928d49ffe223fccedca64162851d4951b9152ecc" rel="noreferrer" target="_blank">[13] sign/translate · Kiến trúc và mã nguồn</a></li>
+      <li><a href="https://www.sutton-signwriting.io/core/" rel="noreferrer" target="_blank">[14] Sutton SignWriting · Formal SignWriting</a></li>
+      <li><a href="https://www.sutton-signwriting.io/font-ttf/" rel="noreferrer" target="_blank">[15] Sutton SignWriting · Phông chữ</a></li>
     </ul>
-    <p class="note">Cách chạy lại và mã kiểm tra: <strong>docs/research/vsl-reverse.md</strong>. Số liệu nội bộ từ vsl.corpus, tests/hand-replay.cjs, tests.check_sentence và tests/reverse.cjs. Liên kết nguồn cần mạng.</p>
-    <template>Hai tệp ngữ liệu cùng phiên bản f57558c. So quy tắc từ 1df21e0 đến f006438. Để xem nhãn D0140, dùng danh mục QIPEDC ở nguồn 6 hoặc gửi POST tại https://qipedc.moet.gov.vn/dictionary/getAll với group=20 và text rỗng. Các mã kiểm tra chỉ phục vụ truy nguyên video.</template>
+    <p class="note">Xem phép đo trong <code>docs/research/vsl-events.md</code>. Chỉ cần mạng khi mở liên kết nguồn.</p>
+    <template>Xem mục D0140 trong danh mục từ điển QIPEDC để đối chiếu loại bản quay. Tài liệu kỹ thuật ghi rõ phiên bản dữ liệu, nguồn của từng video, cách tái hiện phép thử và các kết quả bị từ chối.</template>
   </section>
 </main>
 <nav aria-label="Điều khiển trình chiếu">

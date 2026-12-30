@@ -19,7 +19,7 @@ const {chromium} = require('playwright-core');
     assert.ok(count > 1);
     const jump = page.getByRole('combobox', {name: 'Chọn trang'});
     const titles = await jump.locator('option').allTextContents();
-    for (const topic of [/mục tiêu/i, /kiến trúc/i, /dữ liệu/i, /duyệt/i, /MP4/, /D0140/, /giới hạn/i]) {
+    for (const topic of [/mục tiêu/i, /kiến trúc/i, /dữ liệu/i, /duyệt/i, /MP4/, /SignWriting/, /D0140/, /giới hạn/i]) {
       assert.ok(titles.some(t => topic.test(t)), `Thiếu mục trong điều hướng báo cáo dự án: ${topic}`);
     }
     await jump.selectOption({index: titles.findIndex(t => t.includes('D0140'))});
@@ -46,6 +46,8 @@ const {chromium} = require('playwright-core');
     await page.keyboard.press('End');
     assert.ok(await next.isDisabled());
     const links = await active.getByRole('link').evaluateAll(anchors => anchors.map(a => a.href));
+    assert.ok(links.some(url => url.startsWith('https://github.com/sign/translate/')));
+    assert.ok(links.some(url => url.includes('sutton-signwriting')));
     for (const code of ['D0140', 'D0138', 'D0142']) {
       assert.ok(links.includes(`https://qipedc.moet.gov.vn/videos/${code}.mp4`), `Thiếu nguồn: ${code}`);
     }
@@ -53,7 +55,7 @@ const {chromium} = require('playwright-core');
     assert.ok(await slides.nth(count - 2).isVisible());
     await page.reload();
     assert.ok(await slides.nth(count - 2).isVisible(), 'Phải giữ trang khi tải lại');
-    const pages = [];
+    const pages = [], notes = [];
     for (const [width, height] of [[1920, 1080], [1366, 768], [1024, 768], [768, 1024], [390, 844], [320, 568]]) {
       await page.setViewportSize({width, height});
       await page.keyboard.press('Home');
@@ -63,7 +65,9 @@ const {chromium} = require('playwright-core');
         if (width === 1366) {
           pages.push(await active.innerText());
           await page.keyboard.press('n');
-          assert.ok((await page.getByRole('dialog').locator('#script').innerText()).trim(), `Trang ${i+1} thiếu ghi chú`);
+          const note = (await page.getByRole('dialog').locator('#script').innerText()).trim();
+          assert.ok(note, `Trang ${i+1} thiếu ghi chú`);
+          notes.push(note);
           await page.keyboard.press('Escape');
         }
         const fit = await active.evaluate(s => {
@@ -80,10 +84,13 @@ const {chromium} = require('playwright-core');
       console.log(`OK: ${width}×${height}, ${count} trang`);
     }
     const content = pages.join(' ');
-    for (const fact of ['3.289', '239', '2.606', '2.794', '10.000', 'W02110', 'phản chiếu',
-      'Một từ', 'Cả câu', 'webcam', '2.689', '122/122', 'che chữ', 'D0142', 'D0138']) {
+    for (const fact of ['Thái Nguyên', 'VnCoreNLP', 'W02110', 'phản chiếu', 'sự kiện', 'FSW', 'nháp',
+      'Một từ', 'Cả câu', 'webcam', 'lọc', 'pose', 'giả lập', 'che chữ', 'D0142', 'D0138']) {
       assert.ok(content.includes(fact), `Thiếu bằng chứng trên màn hình: ${fact}`);
     }
+    assert.doesNotMatch([...pages, ...notes].join(' '),
+      /\d\.\d{3}|\d+\/\d+\b|\b\d+([,.]\d+)?\s*(?:ms|giây|khung|clip|mẫu|nhãn|cặp|MiB|bước|chuỗi|nhóm|đầu vào|sự kiện|câu khớp)|(?:dòng|ngưỡng) \d+/i,
+      'Đưa số đo chi tiết vào ghi chép kỹ thuật, kể cả trong ghi chú');
     assert.doesNotMatch(content, /Dịch câu ký liên tục: chưa triển khai|Chưa có bộ giải mã câu/i);
     assert.match(content, /dự kiến[\s\S]*CTC/i);
     await page.emulateMedia({media: 'print'});
