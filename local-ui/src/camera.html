@@ -11,7 +11,8 @@
   </div>
   @if (state === 'off') {
     <p>Chọn video hoặc bật camera. Giữ mặt, vai và hai tay trong khung hình.</p>
-    <p class="hint" id="file-hint">Một {{ sentence() ? 'câu' : 'từ' }} mỗi lượt, tối đa {{ limit }} giây. Tệp MP4 tối đa 100 MiB.</p>
+    <p class="hint" id="file-hint">Một {{ sentence() ? 'câu' : 'từ' }} mỗi lượt, từ {{ sentence() ? '0,5' : '0,3' }} đến {{ limit }} giây.
+      Tối đa 100 MiB. Chọn MP4, WebM, MOV hoặc video khác mà trình duyệt phát được.</p>
   } @else if (fileName()) {
     <p class="hint">{{ fileName() }}</p>
     @if (state === 'reading') {
@@ -35,11 +36,11 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="13" height="14" rx="3"/><path d="m15 10 7-4v12l-7-4"/></svg>
         Bật camera
       </button>
-      <input type="file" accept=".mp4,video/mp4" #picker hidden aria-label="Chọn video MP4"
+      <input type="file" accept="video/*,.mp4,.webm,.mov,.m4v,.mkv,.ogv" #picker hidden aria-label="Chọn video"
         (change)="picker.files?.[0] && openFile(picker.files![0]); picker.value = ''">
       <button class="open" type="button" (click)="picker.click()" aria-describedby="file-hint">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19V5h7l2 3h9v11H3Zm0 0 3-8h15"/></svg>
-        Mở MP4
+        Mở video
       </button>
     } @else if (fileName()) {
       <button class="open" type="button" (click)="stop()">{{ state === 'replay' ? 'Đóng video' : 'Hủy' }}</button>
@@ -100,7 +101,7 @@
     <button type="button" (click)="dismiss()">Bỏ qua</button>
   } @else if (!chosen() && !error()) {
     <h3>{{ sentence() ? 'Cách nhận dạng câu' : 'Cách tìm từ' }}</h3>
-    <p>Với camera, bấm <strong>Bắt đầu ký</strong> rồi <strong>Kết thúc</strong> khi ký xong. Với MP4, chọn tệp để xử lý ngay.</p>
+    <p>Với camera, bấm <strong>Bắt đầu ký</strong> rồi <strong>Kết thúc</strong> khi ký xong. Với video, chọn tệp để xử lý ngay.</p>
     @if (sentence()) {
       <p class="hint">Thử một câu ngắn như “Tôi không biết”. Hệ thống chỉ nhận một số chuỗi đã có mẫu và các câu dùng động từ “yêu” có hướng.</p>
     } @else {

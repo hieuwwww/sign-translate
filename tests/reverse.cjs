@@ -1,4 +1,4 @@
-// Real MP4, browser landmark worker and Compose API. Optional VSL_EVIDENCE records
+// Real video files, browser landmark worker and Compose API. Optional VSL_EVIDENCE records
 // the visible demo locally; do not publish the source video or the recording.
 const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
@@ -44,23 +44,25 @@ assert.equal(digest(original), 'df165e3ec644311721665c3bda084f8463465ee6598fa38b
     const button = name => page.getByRole('button', {name, exact: true});
     const mode = name => page.getByRole('radio', {name, exact: true});
     const alert = page.locator('.camera-input [role=alert]');
-    const pick = async (buffer, name = 'doan-ky.mp4') => {
+    const pick = async (buffer, name = 'doan-ky.mp4', mimeType = 'video/mp4') => {
       const chooser = page.waitForEvent('filechooser');
-      await button('Mở MP4').click();
-      await (await chooser).setFiles({name, mimeType: 'video/mp4', buffer});
+      await button('Mở video').click();
+      await (await chooser).setFiles({name, mimeType, buffer});
     };
-    const verify = async (code, endpoint, buffer, expected, refs) => {
+    const verify = async (code, endpoint, buffer, expected, refs, name, mimeType) => {
       const count = requests.length;
-      await pick(buffer);
+      await pick(buffer, name, mimeType);
       await page.getByRole('progressbar').waitFor();
-      await button('Đóng video').waitFor({timeout: 90000});
+      await button('Đóng video').or(button('Mở video')).waitFor({timeout: 90000});
       assert.equal(requests.length, count + 1, await page.locator('main').innerText());
       const request = requests.at(-1), data = request.postDataJSON();
       assert.equal(request.url(), origin + '/api/' + endpoint);
       assert.deepEqual(Object.keys(data).sort(), ['frames', 'times']);
       assert.equal(data.frames.length, data.times.length);
       assert.ok(data.frames.every(f => f.length === 44 && f.every(p => p.length === 3 && p.every(Number.isFinite))));
-      const duration = await page.evaluate(() => window.durationAtLoad);
+      const duration = await page.locator('.camera-frame video').evaluate(v =>
+        Number.isFinite(window.durationAtLoad) ? window.durationAtLoad : v.duration);
+      assert.ok(Number.isFinite(duration) && duration > 0);
       assert.equal(data.times.length, Math.ceil(duration * 15));
       assert.ok(data.times.every((t, i) => Math.abs(t - (i + .5) * duration / data.times.length) < 1e-6));
       const {suggestions, signwriting} = await (await request.response()).json();
@@ -100,7 +102,7 @@ assert.equal(digest(original), 'df165e3ec644311721665c3bda084f8463465ee6598fa38b
         if (evidence) await page.screenshot({path: path.join(evidence, 'result.png'), fullPage: true});
       }
       await button('Đóng video').click();
-      await button('Mở MP4').waitFor();
+      await button('Mở video').waitFor();
       assert.equal(await page.evaluate(() => window.urls.size), 0);
       assert.equal(await page.locator('.suggestion').count(), 0);
       assert.equal(await draft.count(), 0);
@@ -108,8 +110,16 @@ assert.equal(digest(original), 'df165e3ec644311721665c3bda084f8463465ee6598fa38b
     await page.goto(origin + '/sign/translate/');
     await button('Đổi chiều').click();
     await button('Bật camera').waitFor();
-    assert.equal(await button('Mở MP4').count(), 1, 'Thiếu chức năng nhập video MP4');
+    assert.match(await page.locator('.camera-input input[type=file]').getAttribute('accept'), /video\/\*|\.webm/);
     assert.ok(await mode('Một từ').isChecked());
+    // Non-seekable ffmpeg output lacks Duration/Cues, as with some MediaRecorder files.
+    const webm = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', path.join(media, 'W02144.mp4'),
+      '-vf', 'scale=640:-2', '-an', '-c:v', 'libvpx', '-threads', '2', '-deadline', 'realtime', '-b:v', '1M',
+      '-f', 'webm', 'pipe:1'], {maxBuffer: 8e6});
+    await verify('cheek-webm', 'suggest', webm, 'má', null, 'đoạn ký.WEBM', 'video/webm');
+    const mov = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', path.join(media, 'W00325.mp4'),
+      '-an', '-c:v', 'copy', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mov', 'pipe:1'], {maxBuffer: 8e6});
+    await verify('father-mov', 'suggest', mov, 'bố', null, 'đoạn ký.mov', 'video/quicktime');
     await mode('Cả câu').check();
     await verify('D0140', 'sentence', original, 'Bạn ấy yêu tôi.', ['D0142', 'D0138']);
     const masked = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', process.env.VSL_TEST_MP4 || path.join(media, 'D0140.mp4'),
@@ -136,14 +146,33 @@ assert.equal(digest(original), 'df165e3ec644311721665c3bda084f8463465ee6598fa38b
     await mode('Một từ').check();
     await verify('W02110', 'suggest', video('W02110'), 'mẹ');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    await pick(Buffer.from('corrupt'));
-    await alert.getByText(/MP4/).waitFor();
-    await pick(original, 'wrong.avi');
-    await alert.getByText(/\.mp4/).waitFor();
-    await pick(original);
+    const reject = async (buffer, name, mimeType, message) => {
+      await pick(buffer, name, mimeType);
+      // Consecutive failures may have the same alert until Angular renders.
+      await page.waitForFunction(() => window.urls.size === 0);
+      await alert.getByText(message).waitFor();
+      assert.equal(requests.length, cases.length);
+    };
+    await reject(Buffer.from('corrupt'), 'broken.webm', 'video/webm', /Không đọc được video/);
+    const audio = execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'anullsrc', '-t', '1', '-f', 'webm', 'pipe:1']);
+    await reject(audio, 'sound.webm', 'video/webm', /Không đọc được video/);
+    for (const seconds of ['0.1', '10']) {
+      const clip = execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=size=32x32',
+        '-t', seconds, '-c:v', 'libvpx', '-threads', '2', '-f', 'webm', 'pipe:1']);
+      await reject(clip, 'duration.webm', 'video/webm', /0,3 đến 8 giây/);
+    }
+    await page.locator('.camera-input input[type=file]').evaluate(input => {
+      const files = new DataTransfer();
+      files.items.add(new File([new ArrayBuffer(100 * 1024 * 1024 + 1)], 'large.webm', {type: 'video/webm'}));
+      input.files = files.files;
+      input.dispatchEvent(new Event('change'));
+    });
+    await alert.getByText(/100 MiB/).waitFor();
+    await pick(webm, 'cancel.webm', 'video/webm');
     await page.getByRole('progressbar').waitFor();
     await button('Hủy').click();
-    await button('Mở MP4').waitFor();
+    await button('Mở video').waitFor();
+    assert.equal(await page.evaluate(() => window.urls.size), 0);
     await pick(original);
     await page.getByRole('progressbar').waitFor();
     await button('Đổi chiều').click();
@@ -199,7 +228,7 @@ assert.equal(digest(original), 'df165e3ec644311721665c3bda084f8463465ee6598fa38b
     assert.deepEqual(outside, []);
     assert.deepEqual(errors, []);
     if (evidence) fs.writeFileSync(path.join(evidence, 'reverse.json'), JSON.stringify({cases, webcam, outside, errors}, null, 2));
-    console.log('OK: MP4, controls, cleanup, local landmarks, camera replay', webcam);
+    console.log('OK: MP4, WebM, MOV, controls, cleanup, local landmarks, camera replay', webcam);
     const recording = page.video();
     await page.close();
     if (recording) console.log('Recording:', await recording.path());

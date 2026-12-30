@@ -47,7 +47,7 @@ function writing(draft: Draft) {
 
 const handPaths = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12], [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [17, 0]];
 const modelError = 'Không chạy được mô hình nhận diện. Hãy kiểm tra WebGL và thử lại trên trình duyệt mới.';
-const fileError = 'Không đọc được video MP4. Hãy chọn tệp có hình ảnh, ưu tiên MP4 mã hóa H.264.';
+const fileError = 'Không đọc được video. Hãy chọn tệp có hình ảnh mà trình duyệt phát được, như MP4 (H.264) hoặc WebM (VP8/VP9).';
 
 function draw(ctx: CanvasRenderingContext2D, marks: Landmark[] | undefined, paths: number[][], color: string) {
   if (!marks?.length) return;
@@ -110,10 +110,9 @@ export class CameraComponent implements OnDestroy {
     this.sentence.set(sentence);
   }
 
-  async openFile(file: File) {
+  openFile(file: File) {
     if (this.session) return;
-    if (!/\.mp4$/i.test(file.name)) return this.stop('Hãy chọn video có đuôi .mp4.');
-    if (file.size > 100 * 1024 * 1024) return this.stop('Tệp quá lớn. Hãy chọn video MP4 tối đa 100 MiB.');
+    if (file.size > 100 * 1024 * 1024) return this.stop('Tệp quá lớn. Hãy chọn video tối đa 100 MiB.');
     this.error.set('');
     this.fileName.set(file.name);
     this.phase.set('reading');
@@ -122,18 +121,24 @@ export class CameraComponent implements OnDestroy {
     const {signal} = session;
     const video = this.video().nativeElement;
     this.watchdog = setTimeout(() => this.stop(fileError), 15000);
+    const checkDuration = () => {
+      const {duration} = video;
+      if (duration > this.limit || duration < (this.sentence() ? .5 : .3)) {
+        return this.stop(`Hãy chọn video dài từ ${this.sentence() ? '0,5' : '0,3'} đến ${this.limit} giây.`);
+      }
+      if (!Number.isFinite(duration)) return this.stop(fileError);
+      this.readFrames(video, signal);
+    };
     try {
-      const header = await file.slice(4, 8).text();
-      if (signal.aborted) return;
-      if (header !== 'ftyp') return this.stop(fileError);
+      // File extensions and container headers don't establish codec support.
       video.addEventListener('error', () => this.stop(fileError), {signal});
       video.addEventListener('loadeddata', () => {
-        const {duration, videoWidth, videoHeight} = video;
-        if (!Number.isFinite(duration) || !videoWidth || !videoHeight) return this.stop(fileError);
-        if (duration > this.limit || duration < (this.sentence() ? .5 : .3)) {
-          return this.stop(`Hãy chọn video dài từ ${this.sentence() ? '0,5' : '0,3'} đến ${this.limit} giây.`);
-        }
-        this.readFrames(video, signal);
+        if (!video.videoWidth || !video.videoHeight) return this.stop(fileError);
+        if (video.duration !== Infinity) return checkDuration();
+        // Some WebM recorders omit duration. Seeking just past the allowed
+        // interval finds EOF for short files without scanning a long recording.
+        video.addEventListener('seeked', checkDuration, {once: true, signal});
+        video.currentTime = this.limit + 1;
       }, {once: true, signal});
       video.src = this.objectUrl = URL.createObjectURL(file);
     } catch {
@@ -144,7 +149,7 @@ export class CameraComponent implements OnDestroy {
   private readFrames(video: HTMLVideoElement, signal: AbortSignal) {
     // Seek only after the previous inference completes. A slow device takes
     // longer to finish but sees the same video timestamps and never queues frames.
-    // Fragmented MP4 can revise the duration as we seek. Keep one clock.
+    // Fragmented video can revise the duration as we seek. Keep one clock.
     const duration = video.duration;
     const count = Math.ceil(duration * 15);
     let position = 0;
@@ -158,12 +163,14 @@ export class CameraComponent implements OnDestroy {
         void this.finish();
         return;
       }
-      this.watchdog = setTimeout(() => this.stop(modelError), 40000);
+      this.watchdog = setTimeout(() => this.stop(fileError), 15000);
       const time = (position + .5) * duration / count;
       video.addEventListener('seeked', async () => {
         try {
           const bitmap = await createImageBitmap(video, {resizeWidth: Math.min(640, video.videoWidth)});
           if (signal.aborted) return bitmap.close();
+          clearTimeout(this.watchdog);
+          this.watchdog = setTimeout(() => this.stop(modelError), 40000);
           this.worker!.postMessage({bitmap, time: time * 1000}, [bitmap]);
         } catch {
           if (!signal.aborted) this.stop(fileError);
