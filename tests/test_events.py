@@ -9,10 +9,23 @@ import numpy as np
 from tests.test_motion import signing
 from tests.test_pairs import PairCase
 from tests.test_sentence import path, word
-from vsl import events, motion, qipedc, qmedia, sentence
+from vsl import api, events, motion, qipedc, qmedia, sentence
 
 
 class EventTests(unittest.TestCase):
+    def test_draft_does_not_join_stationary_holds_across_capture_outage(self):
+        frames, times = signing()
+        frames[:15] = frames[0]
+        frames[15:] = frames[-1]
+        times[15:] += 2
+        for distance in (100, 12):
+            with self.subTest(distance=distance):
+                # The smaller jump is below the event threshold but above the arrow threshold.
+                frames[15:, 23:, 0] = frames[0, 23:, 0] + distance
+                draft = events.draft(motion.normalized(frames, times), times)
+                self.assertEqual(draft['times'], [0, 2.5])
+                self.assertNotIn('S22a', draft['fsw'])
+
     def test_holding_with_pixel_jitter_is_not_repetition(self):
         frames, times = signing()
         frames[:] = frames[0]
@@ -91,7 +104,7 @@ class EventTests(unittest.TestCase):
 
 
 class InventoryTests(PairCase):
-    def test_each_checked_take_including_a_sentence_has_its_own_draft(self):
+    def prepare_recordings(self):
         entries = qipedc._index([('D0140', 'bạn ấy yêu tôi', '', 'Câu hỏi', 0),
                                  ('W02110', 'mẹ', '', 'Danh từ', 0)])
         self.enterContext(patch.object(qipedc, 'load', return_value=entries))
@@ -112,6 +125,29 @@ class InventoryTests(PairCase):
             self.assertEqual(qmedia.prepare(self.root, 'local', [])['ready'], 2)
         report = motion.prepare(self.root)
         self.assertEqual((report['usable'], report['drafts']), (1, 2))
+        return entries
+
+    def test_cached_words_require_current_pose_and_video_even_at_the_same_size(self):
+        entries = self.prepare_recordings()
+
+        def suggestions_after_restart():
+            clips = api.dictionary_clips(self.root, entries)
+            words, values = motion.load(self.root, {}, clips, entries)
+            return [r['id'] for r in motion.suggest(motion.features(*signing()), words, values)]
+
+        self.assertEqual(suggestions_after_restart(), ['W02110'])
+        for ext in ('.pose', '.mp4'):
+            with self.subTest(ext=ext):
+                file = self.root / qmedia.MEDIA / ('W02110' + ext)
+                original = file.read_bytes()
+                file.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+                try:
+                    self.assertEqual(suggestions_after_restart(), [])
+                finally:
+                    file.write_bytes(original)
+
+    def test_each_checked_take_including_a_sentence_has_its_own_draft(self):
+        self.prepare_recordings()
         inventory = self.root / 'signwriting.jsonl'
         records = [json.loads(line) for line in inventory.read_text().splitlines()]
         self.assertEqual({r['id'] for r in records}, {'D0140', 'W02110'})

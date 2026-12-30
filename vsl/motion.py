@@ -62,7 +62,26 @@ def features(frames: np.ndarray, times: np.ndarray, *, sequence: bool = False) -
     return resample(normalized(frames, times), times, sequence=sequence)
 
 
+def _has_motion(samples: np.ndarray, valid: np.ndarray) -> bool:
+    # Test before compressing pauses. Two still poses on opposite sides of
+    # an occlusion or a lowered wrist are not evidence of a moving hand.
+    for hand, seen in enumerate(valid.T):
+        edges = np.flatnonzero(np.diff(np.r_[False, seen, False]))
+        for start, stop in edges.reshape(-1, 2):
+            if stop - start < 2:
+                continue
+            low, high = np.percentile(samples[start:stop, hand], [10, 90], axis=0)
+            span = high - low
+            if np.linalg.norm(span[:2]) > .09 or np.mean(span[2:]) > .05:
+                return True
+    return False
+
+
 def resample(track: np.ndarray, times: np.ndarray, *, sequence: bool = False) -> np.ndarray:
+    # A captured pause can separate signs. Missing time can hide a whole sign.
+    if events.outages(times).size:
+        raise ValueError('Đoạn ghi bị gián đoạn. Hãy ký lại cả câu.' if sequence else
+                         'Đoạn ghi bị gián đoạn. Hãy ký lại từ đầu.')
     # A lowered hand often disappears below the webcam. Exclude idle detections
     # consistently in both the query and the dictionary, including long lead-ins.
     valid = (track[..., 0] > 0) & (track[..., 2] < .9)
@@ -71,6 +90,7 @@ def resample(track: np.ndarray, times: np.ndarray, *, sequence: bool = False) ->
     if len(active) < 5:
         raise ValueError('Chưa thấy rõ bàn tay. Hãy đưa tay vào khung và ký lại.')
     samples = track[..., 1:]
+    moving = _has_motion(samples, valid)
     if sequence:
         # Compress pauses between signs, without interpolating an entire sign
         # from sparse measurements or treating a lost hand as a zero vector.
@@ -82,14 +102,11 @@ def resample(track: np.ndarray, times: np.ndarray, *, sequence: bool = False) ->
     steps = min(96, len(active)) if sequence else STEPS
     target = np.linspace(times[active[0]], times[active[-1]], steps)
     result = np.zeros((steps, *SHAPE[1:]), dtype=np.float32)
-    moving = False
     for hand in range(2):
         seen = valid[:, hand]
         if not seen.any():
             continue
         data = samples[seen, hand]
-        span = np.percentile(data, 90, axis=0) - np.percentile(data, 10, axis=0)
-        moving |= np.linalg.norm(span[:2]) > 0.09 or np.mean(span[2:]) > 0.05
         # Interpolate coordinates only between measurements. Never score a
         # long tracking gap or a missing hand as a stationary hand at (0, 0).
         result[:, hand, 0] = np.interp(target, times, seen.astype(float)) >= 0.5

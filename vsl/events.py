@@ -10,6 +10,11 @@ from typing import NamedTuple
 import numpy as np
 
 
+def outages(times: np.ndarray) -> np.ndarray:
+    """First frames after a gap over half a second or half the recording."""
+    return np.flatnonzero(np.diff(times) > min(.5, (times[-1] - times[0]) / 2)) + 1
+
+
 def split(vector: np.ndarray) -> np.ndarray:
     """Start a run at a visibility change, turn, or sufficient hand travel."""
     seen = vector[..., 0] > 0
@@ -68,8 +73,18 @@ def _hand(row, side):
 
 def draft(vector: np.ndarray, times: np.ndarray) -> dict:
     """One FSW sign box per visible event, time in original recording seconds."""
-    starts = split(vector)
+    gaps = outages(times)
     words, seconds = [], []
+    # Restart turn detection and arrow endpoints on each continuous recording.
+    for run, clock in zip(np.split(vector, gaps), np.split(times, gaps)):
+        for box, time in _boxes(run, clock):
+            words.append(box)
+            seconds.append(time)
+    return dict(fsw=' '.join(words), times=seconds)
+
+
+def _boxes(vector: np.ndarray, times: np.ndarray):
+    starts = split(vector)
     for start, stop in zip(starts, np.r_[starts[1:], len(vector)]):
         symbols = []
         for side, row in enumerate(vector[start]):
@@ -86,9 +101,7 @@ def draft(vector: np.ndarray, times: np.ndarray) -> dict:
             # Leave room for the glyphs (coordinates are top-left corners).
             right = max(x + 40 for _, x, _ in symbols)
             bottom = max(y + 40 for _, _, y in symbols)
-            words.append(f'M{right}x{bottom}' + ''.join(f'{s}{x}x{y}' for s, x, y in symbols))
-            seconds.append(float(times[start]))
-    return dict(fsw=' '.join(words), times=seconds)
+            yield f'M{right}x{bottom}' + ''.join(f'{s}{x}x{y}' for s, x, y in symbols), float(times[start])
 
 
 class Projection(NamedTuple):

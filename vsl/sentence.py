@@ -242,10 +242,6 @@ def decode(frames: np.ndarray, times: np.ndarray, index: Index) -> list[dict]:
 
 
 def decode_track(track: np.ndarray, times: np.ndarray, index: Index) -> list[dict]:
-    # A pause with captured frames can separate signs. An outage can hide a
-    # complete movement; neither branch should infer it by interpolation.
-    if len(times) > 1 and np.diff(times).max() > min(.5, (times[-1] - times[0]) / 2):
-        raise ValueError('Đoạn ghi bị gián đoạn. Hãy ký lại cả câu.')
     query = motion.resample(track, times, sequence=True)
     if index.roles:
         try:

@@ -42,6 +42,23 @@ class MotionTests(PairCase):
         with self.assertRaises(ValueError):
             motion.features(frames, times)
 
+    def test_disconnected_holds_are_not_motion(self):
+        for gap in ('missing', 'lowered'):
+            frames, times = signing()
+            if gap == 'missing':
+                frames[10:20, 23:, 2] = 0
+            else:
+                frames[10:20, 23:, 1] += 180
+            for sequence in (False, True):
+                with self.subTest(gap=gap, sequence=sequence):
+                    # Real travel on either side remains observable even after a tracking loss.
+                    self.assertTrue(motion.features(frames, times, sequence=sequence)[:, 1, 0].any())
+                    holds = frames.copy()
+                    holds[:10] = frames[0]
+                    holds[20:] = frames[-1]
+                    with self.assertRaisesRegex(ValueError, 'chuyển động'):
+                        motion.features(holds, times, sequence=sequence)
+
     def test_partial_tracking_at_lower_frame_rate(self):
         # A raised hand briefly obscured near the mouth. Dropping alternate
         # frames loses the final lowering motion and shifts the last visible peak.
@@ -91,6 +108,14 @@ class MotionTests(PairCase):
         self.assertEqual(post(frames[:, :-1]).status_code, 422)
         self.assertEqual(post(frames, times * 30).status_code, 422)
         self.assertEqual(post(frames[:1]).status_code, 422)
+        interrupted = frames.copy()
+        interrupted[:15] = frames[0]
+        interrupted[15:] = frames[-1]
+        for clock in (times + 2 * (times >= .5), times * .2 + .3 * (times >= .5)):
+            with self.subTest(gap=clock[15] - clock[14]):
+                rejected = post(interrupted, clock)
+                self.assertEqual(rejected.status_code, 422)
+                self.assertIn('gián đoạn', rejected.json()['message'])
         # Move the shoulders exactly as far as the visible hand: no actual sign.
         sway = frames.copy()
         sway[:, :2, 0] += np.linspace(-50, 50, len(times))[:, None]

@@ -58,7 +58,7 @@ def _playable(source: Path, dest: Path) -> bool:
     return video.prepare_clip(source, dest, None)['resampled']
 
 
-def _record(folder: Path, entry: dict, *, verify: bool = False) -> dict | None:
+def _record(folder: Path, entry: dict) -> dict | None:
     base = folder / entry['id']
     try:
         record = json.loads(base.with_suffix('.json').read_bytes())
@@ -68,8 +68,7 @@ def _record(folder: Path, entry: dict, *, verify: bool = False) -> dict | None:
             return None
         for ext, name in [('.mp4', 'video'), ('.pose', 'pose')]:
             path = base.with_suffix(ext)
-            if (path.stat().st_size != record[name + '_size'] or
-                    (verify and pairs.digest(path) != record[name + '_sha256'])):
+            if path.stat().st_size != record[name + '_size'] or pairs.digest(path) != record[name + '_sha256']:
                 return None
         return record
     except (OSError, KeyError, ValueError, TypeError, AttributeError):
@@ -77,7 +76,8 @@ def _record(folder: Path, entry: dict, *, verify: bool = False) -> dict | None:
 
 
 def load(root: Path, entries: dict) -> dict[str, dict]:
-    # Only read the manifests at startup. Check bytes against their digest at point of use.
+    # A cached motion vector can be used without opening either recording again.
+    # Verify both files before admitting the pair, even on a warm restart.
     folder = root / MEDIA
     if not folder.exists():
         return {}
@@ -95,7 +95,7 @@ def load(root: Path, entries: dict) -> dict[str, dict]:
 def _prepare_one(folder: Path, entry: dict, ref: str, refresh: bool) -> tuple[str, dict]:
     code = entry['id']
     if not refresh:
-        previous = _record(folder, entry, verify=True)
+        previous = _record(folder, entry)
         if previous and previous['rights_ref'] == ref:
             return 'reused', previous
     url = f'https://qipedc.moet.gov.vn/videos/{code}.mp4'
