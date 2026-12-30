@@ -26,6 +26,8 @@ Mỗi lượt có một người ký, một từ (MP4 dài 0,3–8 giây) hoặc
 
 **Hướng chuyển động.** Với nhóm mẫu “yêu”, hệ thống so độ co của các ngón và các cửa sổ 5 pha ở hai đầu chuyển động. Đầu khớp với “bạn ấy” của D0142; cuối khớp với “tôi” của D0138.[10][12] Năm mẫu cho phép kết hợp sáu cặp vai khác nhau. D0142 và D0138 là đối chứng nằm trong kho. Chưa suy rộng sang mọi động từ hoặc khẳng định D0140 thuộc vùng Thái Nguyên: nguồn không ghi vùng cho các mã D này.
 
+**Kiểm tra đoạn giữa.** Khi nhận cả câu, nếu hai khung liên tiếp cách nhau quá 0,5 giây hoặc quá nửa thời lượng ghi, API yêu cầu ký lại. Khoảng nghỉ có ghi hình, chẳng hạn khi người ký hạ tay giữa hai từ, vẫn cho phép so chuỗi ViSign. Với nhóm “yêu”, hệ thống còn đo quãng đường cổ tay phải đi thêm so với đường thẳng nối hai đầu, bỏ phần nâng và hạ tay. Nếu phần đi thêm vượt cả hai mẫu đối chiếu hơn nửa bề rộng vai, hệ thống bỏ gợi ý theo hướng. Đây là các ngưỡng thử nghiệm. Các ca mất khung, tay đi vòng và nghỉ giữa hai từ có trong `tests/test_sentence.py`.
+
 **Dấu kiểm nguồn (SHA-256)**
 
 ```text
@@ -51,6 +53,7 @@ Các mẫu rời ViSign-v1 được ghép theo nhãn của ngữ liệu.[3][4][5
 Cần Python với phụ thuộc của dự án, `ffmpeg` có `libx264`, `playwright-core` và Chromium tương ứng. Chạy từ gốc kho, sau khi dựng dịch vụ Docker và chuẩn bị dữ liệu nêu trên. Đặt `NODE_PATH` nếu Playwright không được cài cục bộ trong dự án.
 
 ```bash
+.venv/bin/python -m unittest -b tests.test_sentence
 .venv/bin/python -m tests.check_sentence
 node tests/local-ui.cjs
 VSL_TEST_MP4=/duong/dan/doan-ky.mp4 VSL_EVIDENCE=.vsl/evidence/demo node tests/reverse.cjs

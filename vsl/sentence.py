@@ -105,6 +105,16 @@ def _flexion(vector: np.ndarray) -> np.ndarray | None:
     return np.median(radii[..., 1] - radii[..., 0], axis=0)
 
 
+def _extra_travel(vector: np.ndarray) -> float:
+    # Use the visible right hand already checked by _flexion. Subtract the
+    # direct distance because the two participants can be farther apart than
+    # in either reference. Exclude the initial lift and final lowering.
+    hand = vector[3:-3, 1]
+    wrist = hand[hand[:, 0] > 0, 1:3]
+    travel = np.linalg.norm(np.diff(wrist, axis=0), axis=1).sum()
+    return float(travel - np.linalg.norm(wrist[-1] - wrist[0]))
+
+
 def recognize(query: np.ndarray, roles: list) -> list[dict]:
     shape = _flexion(query)
     if shape is None:
@@ -120,12 +130,17 @@ def recognize(query: np.ndarray, roles: list) -> list[dict]:
         if max(a, b) > .36 or score > .30:
             continue
         if text not in scores or score < scores[text][0]:
-            scores[text] = score, refs
+            scores[text] = score, refs, start, end
     best = sorted(scores, key=lambda text: scores[text][0])
     if not best or len(best) > 1 and scores[best[1]][0] - scores[best[0]][0] < .045:
         return []
     text = best[0]
-    return [dict(text=text, source='QIPEDC', method='direction', references=scores[text][1], labels=[])]
+    _, refs, start, end = scores[text]
+    # Allow half a shoulder width of extra motion. A contradictory transfer
+    # vetoes the reading; it is not evidence for a different participant.
+    if _extra_travel(query) > max(_extra_travel(start), _extra_travel(end)) + .5:
+        return []
+    return [dict(text=text, source='QIPEDC', method='direction', references=refs, labels=[])]
 
 
 def _segments(query: np.ndarray, words: np.ndarray) -> np.ndarray:
@@ -189,9 +204,20 @@ def match_sequence(query: np.ndarray, index: Index) -> list[dict]:
 
 
 def decode(frames: np.ndarray, times: np.ndarray, index: Index) -> list[dict]:
+    # A pause with captured frames can separate signs. An outage can hide a
+    # complete movement; neither branch should infer it by interpolation.
+    if len(times) > 1 and np.diff(times).max() > min(.5, (times[-1] - times[0]) / 2):
+        raise ValueError('Đoạn ghi bị gián đoạn. Hãy ký lại cả câu.')
     query = motion.features(frames, times, sequence=True)
     if index.roles:
-        result = recognize(motion.features(frames, times), index.roles)
-        if result:
-            return result
+        try:
+            gesture = motion.features(frames, times)
+        except ValueError:
+            # The validated sequence can contain pauses long enough to lose
+            # the hands on the fixed 24-phase grid for a single movement.
+            pass
+        else:
+            result = recognize(gesture, index.roles)
+            if result:
+                return result
     return match_sequence(query, index)

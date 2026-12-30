@@ -25,6 +25,14 @@ def word(points):
     return motion.features(points, np.arange(len(points)) / 30)
 
 
+def role_samples():
+    a, b, c = path(-1, -.6), path(-.3, .3), path(.9, .5)
+    return api.sentence.directional([
+        ('a', 'bạn ấy', 'yêu', 'bạn', word(np.concatenate([a, b]))),
+        ('b', 'bạn', 'yêu', 'tôi', word(np.concatenate([b, c]))),
+        ('c', 'tôi', 'yêu', 'bạn ấy', word(np.concatenate([c, a])))])
+
+
 class SentenceTests(unittest.TestCase):
     def test_matching_wrist_endpoints_with_different_fingers_is_not_a_sentence(self):
         points = path(-1, 1)
@@ -32,6 +40,22 @@ class SentenceTests(unittest.TestCase):
         # Same hand path, different flexion of index, middle and ring fingers.
         points[:, [31, 35, 39], 1] -= 26
         self.assertEqual(api.sentence.recognize(word(points), refs), [])
+
+    def test_direction_requires_a_plausible_transfer_between_participants(self):
+        refs = role_samples()
+        points = np.concatenate([path(-1, -.6), path(.9, .5)])
+        # Keep endpoints and finger shape fixed. A shallow arc is normal, but
+        # an excursion above the head or repeated sweeps are different signs.
+        curved = points.copy()
+        curved[12:48, 23:, 1] -= 35 * np.sin(np.linspace(0, np.pi, 36))[:, None]
+        self.assertEqual([o['text'] for o in api.sentence.recognize(word(curved), refs)], ['Bạn ấy yêu tôi.'])
+        raised = points.copy()
+        raised[15:45, 23:, 1] -= 180
+        swept = points.copy()
+        swept[22:38, 23:, 0] += 160 * np.sin(np.arange(16) * np.pi / 4)[:, None]
+        for name, gesture in [('raised', raised), ('swept', swept)]:
+            with self.subTest(gesture=name):
+                self.assertEqual(api.sentence.recognize(word(gesture), refs), [])
 
     def test_no_choice_between_indistinguishable_participants(self):
         query = word(path(-1, 1))
@@ -93,17 +117,43 @@ class SentenceTests(unittest.TestCase):
             self.assertEqual(client.post('/api/sentence', json=bad).json()['suggestions'], [])
 
     def test_roles_can_come_from_two_distinct_recordings(self):
-        self.assertTrue(hasattr(api, 'sentence'), 'Thiếu bộ giải mã câu')
-        a, b, c = path(-1, -.6), path(-.3, .3), path(.9, .5)
-        references = api.sentence.directional([
-            ('a', 'bạn ấy', 'yêu', 'bạn', word(np.concatenate([a, b]))),
-            ('b', 'bạn', 'yêu', 'tôi', word(np.concatenate([b, c]))),
-            ('c', 'tôi', 'yêu', 'bạn ấy', word(np.concatenate([c, a])))])
+        a, c = path(-1, -.6), path(.9, .5)
+        references = role_samples()
         options = api.sentence.recognize(word(np.concatenate([a, c])), references)
         self.assertEqual(options[0]['text'], 'Bạn ấy yêu tôi.')
         self.assertEqual(options[0]['references'], ['a', 'b'])
         self.assertEqual(options[0]['method'], 'direction')
         self.assertEqual(api.sentence.recognize(word(a), references), [])
+
+    def test_capture_outage_cannot_change_the_recipient(self):
+        with patch.object(api.sentence, 'directional', return_value=role_samples()):
+            client = self.client([], {})
+        data = example(path(-1, -.6)[:4], path(.9, .5)[-4:])
+        data['times'] = [0, .05, .10, .15, .35, .40, .45, .50]
+        response = client.post('/api/sentence', json=data)
+        self.assertEqual([o['text'] for o in response.json()['suggestions']], ['Bạn ấy yêu tôi.'])
+        # Same coordinates: a long outage, a shorter one spanning most of the
+        # capture, and a long outage in an otherwise slower recording.
+        for times in ([0, .05, .10, .15, 1.95, 2, 2.05, 2.10],
+                      [0, .02, .04, .06, .44, .46, .48, .50],
+                      [0, .15, .30, .45, 1.25, 1.40, 1.55, 1.70]):
+            with self.subTest(times=times):
+                response = client.post('/api/sentence', json=dict(data, times=times))
+                self.assertEqual(response.status_code, 422, response.text)
+                self.assertEqual(response.json()['code'], 'invalid_gesture')
+                self.assertIn('gián đoạn', response.json()['message'])
+
+    def test_recorded_pause_between_signs_still_allows_a_sentence(self):
+        a, b = path(-1, -.6), path(.9, .5)
+        with patch.object(api.sentence, 'directional', return_value=role_samples()):
+            client = self.client([('Đi học.', ['ĐI', 'HỌC'], [])], {'ĐI': a, 'HỌC': b})
+        # Both signs are visible, with the wrist lowered for six seconds.
+        rest = np.repeat(a[-1:], 120, axis=0)
+        rest[:, 23:, 1] += 180
+        phases = [0, 6, 12, 17, 23, 29]
+        response = client.post('/api/sentence', json=example(a[phases], rest, b[phases]))
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual([o['text'] for o in response.json()['suggestions']], ['Đi học.'])
 
     def test_repeated_signs_and_invalid_tracking(self):
         a, b = path(-1, -.6), path(.6, 1)
