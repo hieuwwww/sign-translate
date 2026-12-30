@@ -105,6 +105,54 @@ class MotionTests(PairCase):
                     with self.assertRaisesRegex(ValueError, 'chuyển động'):
                         motion.features(holds, times, sequence=sequence)
 
+    def test_gap_sampling_does_not_invent_intermediate_wrists(self):
+        for start, stop in ((10, 20), (7, 21)):
+            frames, times = signing()
+            frames[start:stop, 23:, 2] = 0
+            # Both runs have genuine motion. The middle positions were never seen.
+            left = (frames[start - 1, 23, 0] - 320) / 160
+            right = (frames[stop, 23, 0] - 320) / 160
+            for sequence in (False, True):
+                with self.subTest(start=start, sequence=sequence):
+                    hand = motion.features(frames, times, sequence=sequence)[:, 1]
+                    x = hand[hand[:, 0] > 0, 1]
+                    self.assertLess(x.min(), left)
+                    self.assertGreater(x.max(), right)
+                    self.assertFalse(((x > left + 1e-6) & (x < right - 1e-6)).any(), x)
+                    # In a compressed sequence the gap need not be at the midpoint.
+                    visible = np.flatnonzero(hand[:, 0])
+                    cut = np.searchsorted(x, (left + right) / 2)
+                    self.assertGreater(visible[cut] - visible[cut - 1], 1)
+
+    def test_pauses_do_not_displace_observed_endpoints_in_a_short_sentence(self):
+        frames, times = signing()
+        frames[10:20, 23:, 2] = 0
+        # A brief peak at each end of the pause must not be smoothed away
+        # to make room for empty frames on the sentence grid.
+        frames[[9, 20], 23:, 1] -= 80
+        hand = motion.features(frames, times, sequence=True)[:, 1]
+        peaks = np.flatnonzero(hand[:, 2] < -.37)
+        self.assertEqual(len(peaks), 2)
+        self.assertFalse(hand[peaks[0] + 1:peaks[1], 0].any())
+        self.assertEqual(hand[:, 0].sum(), 20)
+
+    def test_one_finger_motion_survives_but_jitter_and_a_single_spike_do_not(self):
+        frames, times = signing()
+        frames[:] = frames[0]
+        for sequence in (False, True):
+            with self.subTest(sequence=sequence):
+                jitter = frames.copy()
+                jitter[::2, 31, 1] -= 2
+                with self.assertRaisesRegex(ValueError, 'chuyển động'):
+                    motion.features(jitter, times, sequence=sequence)
+                jitter[4, 31, 1] -= 160
+                with self.assertRaisesRegex(ValueError, 'chuyển động'):
+                    motion.features(jitter[:8], times[:8], sequence=sequence)
+                flex = frames.copy()
+                flex[::2, 31, 1] -= 28
+                hand = motion.features(flex, times, sequence=sequence)[:, 1]
+                self.assertGreater(np.ptp(hand[:, 10]), .15)
+
     def test_partial_tracking_at_lower_frame_rate(self):
         # A raised hand briefly obscured near the mouth. Dropping alternate
         # frames loses the final lowering motion and shifts the last visible peak.
@@ -154,6 +202,11 @@ class MotionTests(PairCase):
         self.assertEqual(post(frames[:, :-1]).status_code, 422)
         self.assertEqual(post(frames, times * 30).status_code, 422)
         self.assertEqual(post(frames[:1]).status_code, 422)
+        flex = np.repeat(frames[:1], len(times), axis=0)
+        flex[::2, 31, 1] -= 28
+        finger = post(flex)
+        self.assertEqual(finger.status_code, 200, finger.text)
+        self.assertGreater(len(finger.json()['signwriting']['times']), 1)
         interrupted = frames.copy()
         interrupted[:15] = frames[0]
         interrupted[15:] = frames[-1]
@@ -182,7 +235,7 @@ class MotionTests(PairCase):
             qmedia.prepare(self.root, 'local', [])
         media = api.dictionary_clips(self.root, entries)
         keys = [['D0151B', media['D0151B'].pose_digest]]
-        for version in (1, 3):  # clip-centred coordinates or untrimmed edge detections
+        for version in (1, 3, 4):  # clip-centred, untrimmed edges or interpolation over gaps
             with self.subTest(version=version):
                 np.savez(self.root / motion.INDEX, version=version, keys=keys, values=motion.features(*signing())[None])
                 candidates, _ = motion.load(self.root, {}, media, entries)

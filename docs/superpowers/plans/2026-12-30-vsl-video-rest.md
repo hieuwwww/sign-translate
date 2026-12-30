@@ -27,25 +27,30 @@
 
 **Files:** `tests/reverse.cjs`, `local-ui/src/camera.{ts,html}`. **Interface:** `openFile(file: File)` → `readFrames(video, signal)`.
 
-- [ ] Đưa WebM VP8 thật qua picker; kiểm `assert.equal(requests.length, count + 1)`, mốc đều, hủy, lỗi, giới hạn và `assert.equal(window.urls.size, 0)` qua Playwright.
-- [ ] Chạy `node tests/reverse.cjs` trên bản cũ, chờ lỗi picker.
-- [ ] Mở video bằng object URL, kiểm dữ liệu thực, xử lý thời lượng WebM và cập nhật nhãn/hướng dẫn tiếng Việt.
-- [ ] Dựng frontend và chạy lại E2E; kiểm cả chiều xuôi.
+- [x] Đưa WebM VP8 thật qua picker; kiểm `assert.equal(requests.length, count + 1)`, mốc đều, hủy, lỗi, giới hạn và `assert.equal(window.urls.size, 0)` qua Playwright.
+- [x] Chạy `node tests/reverse.cjs` trên bản cũ, chờ lỗi picker.
+- [x] Mở video bằng object URL, kiểm dữ liệu thực, xử lý thời lượng WebM và cập nhật nhãn/hướng dẫn tiếng Việt.
+- [x] Dựng frontend và chạy lại E2E; kiểm cả chiều xuôi.
 
 ### Task 2: Phát hiện nghỉ
 
 **Files:** `tests/test_events.py`, `tests/test_motion.py`, `vsl/events.py`, `vsl/motion.py`. **Interface:** `events.active_hands(vector, times) -> np.ndarray` (mặt nạ thời gian × hai tay), `draft` và `resample` nhận cùng định dạng như cũ.
 
-- [ ] Thêm tình huống đệm nghỉ, nhiễu một khung, tay đứng yên, mất dấu, thời gian gốc: `self.assertEqual(draft['times'], [times[10], times[20]])` cho hai đoạn giữ tay cách nhau bởi mất dấu; so vector trước và sau khi thêm đệm.
-- [ ] Chạy `.venv/bin/python -m unittest tests.test_events tests.test_motion` để thấy biên giả.
-- [ ] Cài mặt nạ từng tay, dùng trước `split` và tái lấy mẫu; nâng phiên bản chỉ mục khi đổi vector.
-- [ ] Chạy lại kiểm thử, `prepare-motion`, kiểm ID và so thay đổi trên cả kho.
+- [x] Thêm tình huống đệm nghỉ, nhiễu một khung, tay đứng yên, mất dấu, thời gian gốc: `self.assertEqual(draft['times'], [times[10], times[20]])` cho hai đoạn giữ tay cách nhau bởi mất dấu; so vector trước và sau khi thêm đệm.
+- [x] Chạy `.venv/bin/python -m unittest tests.test_events tests.test_motion` để thấy biên giả.
+- [x] Cài mặt nạ từng tay, dùng trước `split` và tái lấy mẫu; nâng phiên bản chỉ mục khi đổi vector.
+- [x] Chạy lại kiểm thử, `prepare-motion`, kiểm ID và so thay đổi trên cả kho.
 
 ### Task 3: Xếp hạng và xác minh
 
 **Files:** `vsl/motion.py`, `tests/test_motion.py`, `README.md`, `DOCKER.md`, `docs/research/vsl-{events,reverse}.md`, `docs/vsl-slides.html`. **Interface:** `motion.suggest(query, candidates, values, projection=None) -> list[dict]`.
 
-- [ ] Tạo hai ứng viên tổng hợp khác nhau ở phần giữa và đoạn đưa tay, kiểm `self.assertEqual(result[0]['word'], 'a')` cho tư thế đúng; thêm mẫu quá xa; chạy unittest để thấy lỗi.
-- [ ] Xếp hạng trong tập vượt chuẩn gốc (0,42 và 5 quan sát chung), không đổi hợp đồng API. Đo lại trên WebM và bốn mẫu đối chứng.
-- [ ] Chạy `.venv/bin/python -m unittest discover -b`, `.venv/bin/python -m tests.check_sentence`, `node tests/reverse.cjs`, `node tests/slides.cjs`; cần 122/122 chuỗi ghép, không nhận từ lẻ thành câu, WebM và MP4 hoạt động.
-- [ ] Cập nhật tài liệu và số đo, review độc lập toàn thay đổi, kiểm đồ thị và commit cục bộ theo phần đã kiểm.
+- [x] Tạo hai ứng viên tổng hợp khác nhau ở phần giữa và đoạn đưa tay, kiểm `self.assertEqual(result[0]['word'], 'a')` cho tư thế đúng; thêm mẫu quá xa; chạy unittest để thấy lỗi.
+- [x] Xếp hạng trong tập vượt chuẩn gốc (0,42 và 5 quan sát chung), không đổi hợp đồng API. Đo lại trên WebM và bốn mẫu đối chứng.
+- [x] Chạy `.venv/bin/python -m unittest discover -b`, `.venv/bin/python -m tests.check_sentence`, `node tests/reverse.cjs`, `node tests/slides.cjs`; cần 122/122 chuỗi ghép, không nhận từ lẻ thành câu, WebM và MP4 hoạt động.
+- [x] Cập nhật tài liệu và số đo, review độc lập toàn thay đổi, kiểm đồ thị và commit cục bộ theo phần đã kiểm.
+
+### Sau rà soát
+
+- [x] Tái hiện và sửa bốn trường hợp: nghỉ thấp giữa câu, mốc 200 ms đổi theo gốc đồng hồ, nội suy qua mất tay và chuyển động riêng một ngón. Kiểm lại [chỉ mục v5 và bản nháp](../../research/vsl-events.md) trên kho đã có.
+- [x] Kiểm [độ ổn định khi mở lại cùng video](../../research/vsl-reverse.md#đối-chứng-webm-và-hai-nghĩa-của-má) bằng thời gian nguồn, thêm kiểm thử cho `local-ui/src/assets/holistic/worker.js` bằng `node --test tests/hand-recovery.cjs` và bằng Chromium trong `tests/reverse.cjs`.

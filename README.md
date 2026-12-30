@@ -8,7 +8,7 @@ Thử **Tôi không uống nước.** để xem `TÔI → NƯỚC → UỐNG →
 
 Thử tải [video QIPEDC D0140](https://qipedc.moet.gov.vn/videos/D0140.mp4), chọn **Cả câu → Mở video**. Khi đã nhập đủ mẫu, kết quả mong đợi là **“Bạn ấy yêu tôi.”** Với **Một từ**, phân biệt [má (phần mặt)](https://qipedc.moet.gov.vn/videos/W02144.mp4) và [mẹ (còn gọi là má)](https://qipedc.moet.gov.vn/videos/W02110.mp4). Xem [phép đối chứng và cách chạy lại](docs/research/vsl-reverse.md) và [báo cáo toàn dự án](docs/vsl-slides.html) (tải HTML để trình chiếu ngoại tuyến).
 
-Để hai vai trong hình và thả tay xuống trước và sau lượt ký. Ứng dụng lọc tay nghỉ ở hai đầu, giữ mốc thời gian gốc. Mở **SignWriting nháp** để đối chiếu hình tay và mũi tên với video, hoặc **Mã FSW của lượt ký** để đọc chuỗi văn bản. Một lượt đủ chuyển động vẫn có thể có bản nháp khi không tìm được gợi ý. Đây là ước lượng từ ảnh phẳng, chưa ghi nét mặt, chiều sâu hay tiếp xúc. Xem [cách mã hóa, lọc mẫu và kết quả thử](docs/research/vsl-events.md).
+Để hai vai trong hình và thả tay xuống trước và sau lượt ký. Ứng dụng lọc riêng từng tay ở hai đầu và trong khoảng nghỉ giữa các ký hiệu, giữ mốc thời gian gốc. Mở **SignWriting nháp** để đối chiếu hình tay và mũi tên với video, hoặc **Mã FSW của lượt ký** để đọc chuỗi văn bản. Một lượt đủ chuyển động vẫn có thể có bản nháp khi không tìm được gợi ý. Đây là ước lượng từ ảnh phẳng, chưa ghi nét mặt, chiều sâu hay tiếp xúc. Xem [cách mã hóa, lọc mẫu và kết quả thử](docs/research/vsl-events.md).
 
 ## Mở app
 
@@ -23,7 +23,7 @@ docker compose run --rm vsl prepare-grammar
 docker compose up -d --wait --force-recreate api frontend
 ```
 
-`prepare-motion` dùng lại pose trên máy, ghi `.vsl/signwriting.jsonl` cho bản quay có sự kiện tay và `.vsl/motion.npz` v4 cho mẫu từ đủ điều kiện. **Lập lại chỉ mục nếu đang dùng v3** rồi khởi động lại API. Xem `missing_drafts` và `skipped` để biết lý do thiếu. Lượt ký thử từ webcam hay video không được thêm vào kho.
+`prepare-motion` dùng lại pose trên máy, ghi `.vsl/signwriting.jsonl` cho bản quay có sự kiện tay và `.vsl/motion.npz` v5 cho mẫu từ đủ điều kiện. **Lập lại chỉ mục nếu đang dùng v4 trở về trước** rồi khởi động lại API. Xem `missing_drafts` và `skipped` để biết lý do thiếu. Lượt ký thử từ webcam hay video không được thêm vào kho.
 
 Mở **[trang dịch cục bộ](http://127.0.0.1:8080/sign/translate/)**. Chọn một ví dụ hoặc tự nhập rồi nhấn **Dịch** (`Ctrl+Enter`). Dùng **Xóa** để bắt đầu lại. Khi sửa chữ, app dừng kết quả cũ. Bạn có thể mở hoặc thả tệp `.pose` để xem riêng trong trình duyệt.
 

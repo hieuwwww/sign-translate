@@ -56,6 +56,26 @@ class EventTests(unittest.TestCase):
         self.assertEqual(draft['times'], [0., times[14]])
         self.assertNotIn('S22a', draft['fsw'])
 
+    def test_brief_reacquisition_after_prolonged_loss_is_not_a_sign_endpoint(self):
+        frames, times = signing()
+        frames[10:27, 23:, 2] = 0
+        # Three frames at 30 Hz, separated by over half a second from the sign.
+        frames[27:, 23:, 1] -= 90
+        for order in (frames, frames[::-1]):
+            track = motion.normalized(order, times)
+            draft = events.draft(track, times)
+            self.assertEqual(len(draft['times']), 2)
+            self.assertTrue((motion.resample(track, times)[:, 1, 2] > 0).all())
+        sparse = motion.features(frames[1::2], times[1::2])
+        self.assertTrue((sparse[:, 1, 2] > 0).all())
+        # A clearly moving wrist is stronger evidence than a brief detection.
+        frames[29, 23:, 1] -= 22
+        self.assertLess(motion.features(frames[1::2], times[1::2])[-1, 1, 2], -.5)
+        # The same three frames near the rest of the movement are supported.
+        frames[12:15] = frames[27:]
+        frames[27:, 23:, 2] = 0
+        self.assertIn(times[12], events.draft(motion.normalized(frames, times), times)['times'])
+
     def test_brief_observations_supported_by_nearby_hands_survive(self):
         frames, times = signing()
         frames[:] = frames[0]
@@ -109,6 +129,53 @@ class EventTests(unittest.TestCase):
         draft = events.draft(motion.normalized(frames, times), times)
         self.assertEqual(draft['times'], [0, times[20]])
         self.assertNotIn('S22a', draft['fsw'])
+
+    def test_low_sign_with_slow_travel_is_not_a_series_of_overlapping_rests(self):
+        frames, times = signing()
+        frames[:] = frames[0]
+        frames[:, 23:, 1] += 95
+        # A sweep across the abdomen: under .05 shoulder widths per 200 ms,
+        # but more than a full event over the uninterrupted low movement.
+        for axis in (0, 1):
+            sweep = frames.copy()
+            sweep[:, 23:, axis] += np.linspace(-15, 15, len(times))[:, None]
+            for step in (1, 2):
+                with self.subTest(axis=axis, step=step):
+                    track = motion.normalized(sweep[::step], times[::step])
+                    self.assertIn('S22a', events.draft(track, times[::step])['fsw'])
+                    self.assertTrue(motion.resample(track, times[::step])[:, 1, 0].all())
+
+    def test_low_pause_separates_holds_without_erasing_finger_motion(self):
+        frames, times = signing()
+        frames[:] = frames[0]
+        frames[10:20, 23:, 1] += 95  # still visible, just below the signing area
+        frames[10:20:2, 23:, 0] += 2
+        frames[20:, 23:, 0] += 80
+        track = motion.normalized(frames, times)
+        draft = events.draft(track, times)
+        self.assertEqual(draft['times'], [0, times[20]])
+        self.assertNotIn('S22a', draft['fsw'])
+        for sequence in (False, True):
+            with self.assertRaisesRegex(ValueError, 'chuyển động'):
+                motion.resample(track, times, sequence=sequence)
+        frames[10:20:2, 31, 1] -= 28
+        self.assertTrue(events.active_hands(motion.normalized(frames, times), times)[:, 1].all())
+
+    def test_quiet_boundary_is_independent_of_clock_origin(self):
+        frames, times = signing()
+        times = 2 * times + .5 / 15
+        frames[-4:] = frames[-1]
+        frames[-4:, 23:, 1] += 95
+        track = motion.normalized(frames, times)
+        for offset in (0, 1):
+            with self.subTest(offset=offset):
+                seen = events.active_hands(track, times + offset)
+                self.assertFalse(seen[-4:].any(), 'four frames at 15 Hz span exactly 200 ms')
+        times[-1] -= .001
+        self.assertTrue(events.active_hands(track, times)[-4:, 1].all())
+        # A final frame just after the qualifying window is still the same rest.
+        times[-4:] = [1.75, 1.85, 1.95, 1.96]
+        self.assertFalse(events.active_hands(track, times)[-4:].any())
 
     def test_still_low_padding_is_not_a_finger_sign_or_a_raised_hold(self):
         frames, times = signing()

@@ -10,7 +10,7 @@ import numpy as np
 from . import catalog, compose, events, lexicon, pairs, pose, qipedc, qmedia
 
 INDEX = 'motion.npz'
-INDEX_VERSION = 4  # trim idle hands and isolated detections before sampling
+INDEX_VERSION = 5  # exclude internal rest and never interpolate across a tracking gap
 STEPS = 24
 SHAPE = (STEPS, 2, 23)  # presence, wrist xy, 10 finger joints relative to wrist
 JOINTS = [2, 4, 6, 8, 10, 12, 14, 16, 18, 20]
@@ -74,6 +74,13 @@ def _has_motion(samples: np.ndarray, valid: np.ndarray) -> bool:
             span = high - low
             if np.linalg.norm(span[:2]) > .09 or np.mean(span[2:]) > .05:
                 return True
+            # One moving fingertip can start an event without moving the palm.
+            # Require at least two observations at either extreme, even on a
+            # short run where the interpolated percentiles can include a spike.
+            if stop - start >= 4 and span[2:].max() >= .15:
+                joints = np.sort(samples[start:stop, hand, 2:], axis=0)
+                if (joints[-2] - joints[1]).max() >= .15:
+                    return True
     return False
 
 
@@ -90,26 +97,29 @@ def resample(track: np.ndarray, times: np.ndarray, *, sequence: bool = False) ->
     samples = track[..., 1:]
     moving = _has_motion(samples, valid)
     if sequence:
-        # Compress pauses between signs, without interpolating an entire sign
-        # from sparse measurements or treating a lost hand as a zero vector.
         if len(active) < 8:
             raise ValueError('Chưa thấy đủ bàn tay để nhận cả câu. Hãy ký chậm hơn.')
-        samples, valid = samples[active], valid[active]
-        times = np.r_[0, np.cumsum(np.minimum(np.diff(times[active]), .15))]
-        active = np.arange(len(times))
-    steps = min(96, len(active)) if sequence else STEPS
-    target = np.linspace(times[active[0]], times[active[-1]], steps)
-    result = np.zeros((steps, *SHAPE[1:]), dtype=np.float32)
-    for hand in range(2):
-        seen = valid[:, hand]
-        if not seen.any():
-            continue
-        data = samples[seen, hand]
-        # Interpolate coordinates only between measurements. Never score a
-        # long tracking gap or a missing hand as a stationary hand at (0, 0).
-        result[:, hand, 0] = np.interp(target, times, seen.astype(float)) >= 0.5
-        for j, column in enumerate(data.T, 1):
-            result[:, hand, j] = np.interp(target, times[seen], column)
+        # The sentence matcher aligns variable-length runs. Keep actual frames
+        # and one blank per pause so short peaks on either side survive. Only
+        # decimate when the sequence exceeds the matcher's 96-step budget.
+        gaps = active[:-1][np.diff(active) > 1] + 1
+        indices = np.union1d(active, gaps)
+        if len(indices) > 96:
+            indices = indices[np.linspace(0, len(indices) - 1, 96).round().astype(int)]
+        result = np.where(valid[indices, :, None], track[indices], 0).astype(np.float32)
+    else:
+        # Interpolate only adjacent observations of the same hand. At a boundary
+        # use the measured endpoint if it is nearest, otherwise mark it absent.
+        target = np.linspace(times[active[0]], times[active[-1]], STEPS)
+        right = np.searchsorted(times, target).clip(1, len(times) - 1)
+        left = right - 1
+        fraction = ((target - times[left]) / (times[right] - times[left]))[:, None]
+        a, b = (1 - fraction) * valid[left], fraction * valid[right]
+        weight = a + b
+        result = np.zeros(SHAPE, dtype=np.float32)
+        result[..., 0] = weight >= .5
+        total = samples[left] * a[..., None] + samples[right] * b[..., None]
+        np.divide(total, weight[..., None], where=weight[..., None] >= .5, out=result[..., 1:])
     if not moving or result[:, :, 0].sum() < 4:
         raise ValueError('Chưa thấy đủ chuyển động. Hãy ký trọn một câu rồi kết thúc.' if sequence else
                          'Chưa thấy đủ chuyển động. Hãy ký trọn một từ rồi kết thúc.')

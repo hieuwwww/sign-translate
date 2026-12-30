@@ -63,7 +63,9 @@ onmessage = async ({data: {bitmap, time}}) => {
   try {
     await ready;
     detection = undefined;
-    await model.send({image: bitmap});
+    // The pinned Holistic.send wrapper drops the timestamp. Its runtime takes
+    // milliseconds; smooth by frame time, not by how fast this device decodes.
+    await model.h.send({image: bitmap}, time);
     if (!detection) throw new Error('Missing Holistic result');
     await recover(detection, bitmap);
     postMessage({capturedAt: time, ...detection});

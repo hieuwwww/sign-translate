@@ -129,6 +129,7 @@ assert.equal(digest(original), 'df165e3ec644311721665c3bda084f8463465ee6598fa38b
     await verify('D0142', 'sentence', video('D0142'), 'Bạn ấy yêu bạn.', ['D0142']);
     await verify('D0138', 'sentence', video('D0138'), 'Bạn yêu tôi.', ['D0138']);
     await verify('W02110', 'sentence', video('W02110'), null);
+    const mother = requests.at(-1).postDataJSON();
     // A separate integration check for segmentation. These are three isolated
     // recordings concatenated locally, not an independent signed sentence.
     const labels = ['TÔI', 'ĐỌC', 'ĐƯỢC'];
@@ -145,6 +146,13 @@ assert.equal(digest(original), 'df165e3ec644311721665c3bda084f8463465ee6598fa38b
     await page.setViewportSize({width: 360, height: 740});
     await mode('Một từ').check();
     await verify('W02110', 'suggest', video('W02110'), 'mẹ');
+    // Reopening the same file with a fresh worker must not smooth landmarks
+    // according to how long the previous frame took to process.
+    const replay = requests.at(-1).postDataJSON();
+    assert.deepEqual(replay.times, mother.times);
+    const drift = Math.max(...replay.frames.flatMap((frame, i) => frame.map(([x, y], j) =>
+      Math.hypot(x - mother.frames[i][j][0], y - mother.frames[i][j][1]))));
+    assert.ok(drift < .1, `Same W02110 frames, landmark drift: ${drift} px`);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     const reject = async (buffer, name, mimeType, message) => {
       await pick(buffer, name, mimeType);

@@ -63,14 +63,22 @@ def active_hands(vector: np.ndarray, times: np.ndarray) -> np.ndarray:
         runs = np.flatnonzero(np.diff(np.r_[False, seen, False])).reshape(-1, 2)
         lengths = runs[:, 1] - runs[:, 0]
         supported = lengths >= 3
-        for i in np.flatnonzero(lengths == 2):
+        count = seen.sum()
+        for i in np.flatnonzero((lengths == 2) | (lengths == 3)):
             start, end = runs[i]
-            nearby = (observed >= times[start] - .1) & (observed <= times[end - 1] + .1)
-            moving = (times[start + 1] - times[start] >= .06 and
-                      np.abs(points[start + 1, 1:] - points[start, 1:]).max() >= .05)
-            supported[i] = moving or nearby.sum() >= 3 or seen.sum() < 8
+            duration = times[end - 1] - times[start]
+            # A brief reacquisition after a long loss can otherwise stretch
+            # the whole word to the last detection, even at high frame rates.
+            context = (observed >= times[start] - .5) & (observed <= times[end - 1] + .5)
+            if (duration < .1 - 1e-9 and count - lengths[i] >= 5 and context.sum() == lengths[i]
+                    and np.ptp(points[start:end, 1:3], axis=0).max() < .09):
+                supported[i] = False
+            elif lengths[i] == 2:
+                nearby = (observed >= times[start] - .1) & (observed <= times[end - 1] + .1)
+                moving = duration >= .06 and np.abs(points[start + 1, 1:] - points[start, 1:]).max() >= .05
+                supported[i] = moving or nearby.sum() >= 3 or count < 8
         sustained = runs[supported]
-        if not len(sustained) or seen.sum() < 3:
+        if not len(sustained) or count < 3:
             seen[:] = False
             continue
         first, last = sustained[0, 0], sustained[-1, 1] - 1
@@ -80,17 +88,21 @@ def active_hands(vector: np.ndarray, times: np.ndarray) -> np.ndarray:
         seen[:first] = False
         seen[last + 1:] = False
 
-        # A low wrist alone is ambiguous. Require a quiet wrist AND fingers
-        # for 200 ms; a raised hold, even motionless, is part of the sign.
-        for step in (1, -1):
-            indices = np.flatnonzero(seen)[::step]
-            if not len(indices):
-                break
-            points = vector[indices, hand, 1:]
-            quiet = (points[:, 1] >= .6) & (np.abs(points - points[0]).max(axis=1) < .05)
-            edge = indices[:np.logical_and.accumulate(quiet).sum()]
-            if len(edge) >= 3 and abs(times[edge[-1]] - times[edge[0]]) >= .2:
-                seen[edge] = False
+        # A pause can also separate two signs. Require a low, quiet wrist AND
+        # quiet fingers for 200 ms of continuous observations (at least three).
+        low = seen & (points[:, 2] >= .6)
+        edges = np.flatnonzero(np.diff(np.r_[False, low, False]))
+        for start, stop in edges.reshape(-1, 2):
+            # A wholly low sign can sweep across the abdomen slowly enough
+            # that every short window looks stationary. Check the whole run.
+            if start == first and stop == last + 1 and np.ptp(points[start:stop, 1:3], axis=0).max() >= .15:
+                continue
+            for end in range(start + 2, stop):
+                while end - start >= 2 and times[end] - times[start] >= .2 - 1e-9:
+                    if np.ptp(points[start:end + 1, 1:], axis=0).max() < .05:
+                        seen[start:end + 1] = False
+                        break
+                    start += 1  # movement at the start may precede a quiet suffix
     return active
 
 

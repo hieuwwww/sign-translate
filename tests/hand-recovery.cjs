@@ -14,15 +14,18 @@ async function detect({leftWrist, rightWrist, left, right, candidates}) {
   pose[12] = point(.7);
   pose[15] = leftWrist;
   pose[16] = rightWrist;
-  let output;
+  let output, modelTime;
   const context = {
     importScripts() {}, setTimeout, clearTimeout,
     Holistic: class {
-      h = {K: {}};
+      h = {K: {}, send: async (input, time) => {
+        modelTime = time;
+        this.callback({poseLandmarks: pose, leftHandLandmarks: left, rightHandLandmarks: right});
+      }};
       setOptions() {}
       async initialize() {}
       onResults(callback) { this.callback = callback; }
-      async send() { this.callback({poseLandmarks: pose, leftHandLandmarks: left, rightHandLandmarks: right}); }
+      async send(input) { return this.h.send(input); }
     },
     Worker: class {
       constructor() { queueMicrotask(() => this.onmessage({data: 'ready'})); }
@@ -33,6 +36,7 @@ async function detect({leftWrist, rightWrist, left, right, candidates}) {
   vm.runInNewContext(source, context);
   await context.onmessage({data: {bitmap: {width: 640, height: 360, close() {}}, time: 100}});
   assert.equal(output.capturedAt, 100);
+  assert.equal(modelTime, output.capturedAt, 'Use the frame clock in milliseconds for landmark smoothing');
   return output;
 }
 
