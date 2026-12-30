@@ -29,13 +29,41 @@ def main():
     hits = [w['id'] for w, vector in zip(words, values) if sentence.recognize(vector, bank.roles)]
     print('Single words accepted by the directional decoder:', hits)
     assert not hits
-    # End-to-end sequence control using separate recordings, not continuous VSL.
-    row = next(r for r in rows if r.id == 281)
-    parts = [motion.observations(pose.decode(singles[row.signer, label].binary.read_bytes()))[0] for label in row.labels]
-    frames = np.concatenate(parts)[::2]
-    options = sentence.decode(frames, np.arange(len(frames)) / 15, bank)
-    print('ViSign #281 (concatenated):', options)
-    assert any(o['text'] == 'Tôi không biết.' for o in options)
+    hits = [w['id'] for w, vector in zip(words, values) if sentence.match_sequence(vector, bank)]
+    print('Single word vectors accepted by the sequence decoder:', hits)
+    assert not hits
+    # Replay each distinct path from its own isolated poses. This checks the
+    # decoder, not generalisation to a continuous recording or a new signer.
+    parts = {f'{signer}:{label}': motion.observations(pose.decode(clip.binary.read_bytes()))[0]
+             for (signer, label), clip in singles.items()}
+    split_words = []
+    for name, frames in parts.items():
+        for step in (1, 2, 3):
+            try:
+                options = sentence.decode(frames[::step], np.arange(len(frames[::step])) * step / 30, bank)
+            except ValueError:  # too few tracked hands at this rate
+                continue
+            if options:
+                split_words.append((name, step, options[0]['text']))
+    print('Isolated ViSign clips split into sentences:', split_words)
+    assert not split_words
+    rejected, wrong = [], []
+    checked_alternatives = False
+    for readings in bank.paths.values():
+        refs = next(iter(readings.values()))['references']
+        frames = np.concatenate([parts[name] for name in refs])[::2]
+        options = sentence.decode(frames, np.arange(len(frames)) / 15, bank)
+        if not options:
+            rejected.append(refs)
+        elif options != list(readings.values()):
+            wrong.append((refs, options))
+        if refs == ['S010:TÔI', 'S010:BIẾT', 'S010:KHÔNG']:
+            print('ViSign #281 (concatenated):', options)
+            assert {o['text'] for o in options} == {'Tôi không biết.', 'Tôi không biết à?'}
+            checked_alternatives = True
+    print(len(bank.paths) - len(rejected) - len(wrong), 'matched;', len(rejected), 'rejected:', rejected)
+    print('Incorrect:', wrong)
+    assert checked_alternatives and not wrong and len(rejected) < len(bank.paths)
 
 
 if __name__ == '__main__':

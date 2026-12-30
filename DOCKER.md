@@ -1,4 +1,4 @@
-# Dịch ký hiệu và tra từ qua webcam bằng Docker Compose
+# Dịch hai chiều tiếng Việt và ký hiệu bằng Docker Compose
 
 `frontend` phục vụ Angular và chuyển `/api/` đến FastAPI. Chỉ nginx mở cổng trên máy, tại `127.0.0.1:8080`. `api` chỉ tham gia mạng nội bộ Compose, đọc `.vsl/` ở chế độ chỉ đọc. `vsl` dùng chung image Python với `api` và có quyền ghi để chuẩn bị dữ liệu hoặc xuất tệp theo lệnh.
 
@@ -120,12 +120,15 @@ Khi nạp danh mục, nếu MP4 đóng góp thiếu hoặc sai mã kiểm tra, A
 
 Với `X-VSL-Playback: compose`, API giữ các ưu tiên của `paired`, bổ sung cặp từ điển (`kind: dictionary`), rồi mới thử ghép (`kind: composed`). `parts` và `labels` theo đúng thứ tự phát. `rule` ghi phép chuyển chính: `negative` (phủ định cuối), `object` (bổ ngữ trước động từ), `number` (số đếm), `question` (từ hỏi), `reduced` (rút gọn) hoặc `literal` (theo thứ tự nhập). Câu ghép mới giữ thời lượng từng mẫu, căn vai ở 30 fps và thêm bốn khung chuyển tiếp mỗi chỗ nối. `/api/dictionary` cùng tiêu đề trả `paired` theo mã. Gửi thêm `X-VSL-Entry: W01122` khi dịch `đặc biệt` để chọn đúng bản này. Mã phải thuộc mục đang tra.
 
-### Tra một từ qua webcam
+### Nhận một từ hoặc cả câu từ camera và MP4
 
-1. Mở trang dịch ở `127.0.0.1` trên Chromium hỗ trợ camera, WebGL và OffscreenCanvas. Bấm **Đổi chiều** rồi **Bật camera**, cấp quyền khi được hỏi. Chỉ khi đó trình duyệt mới tải MediaPipe Holistic 0.5.1675471629 từ chính frontend. Worker dùng mô hình lite, suy luận CPU và WebGL để nạp hình. Nếu gặp lỗi, kiểm tra quyền, đóng ứng dụng đang chiếm camera, kiểm tra WebGL rồi bật lại.
-2. Để mặt, vai và tay trong khung. Hình xem trước được phản chiếu, dữ liệu giữ bên trái/phải của người ký. Bấm **Bắt đầu ký**, thực hiện một từ và bấm **Kết thúc** trong 8 giây. Hết thời gian sẽ bỏ đoạn. Chọn **Xem mẫu**, **Chọn**, **Bỏ qua** hoặc ký lại. **Tắt camera**, đổi chiều hoặc rời trang sẽ dừng luồng, xóa đoạn tạm và hủy yêu cầu đang chờ.
-3. Sau khi bấm **Kết thúc**, `POST /api/suggest` nhận `times` (giây tăng dần, độ dài đoạn 0,2–8 giây) và `frames` (5–180 khung, mỗi khung 44 điểm `[x,y,độ tin cậy]` theo pixel: vai trái, vai phải, 21 điểm tay trái rồi 21 điểm tay phải). Không gửi hình, điểm mặt hoặc âm thanh. Không ghi đoạn vào kho. `422` báo đoạn không hợp lệ hoặc thiếu chuyển động, `503` báo chưa có chỉ mục dùng được, `suggestions: []` khi không đủ gần.
-4. Bộ so mẫu chuẩn hóa theo vai và thời gian, so cổ tay và hình ngón trên 24 mốc, bỏ điểm mất dấu, trả tối đa ba từ khác nhau. Chỉ so mẫu rời ViSign và từ QIPEDC thuộc từ loại phù hợp, tối đa hai tiếng. Kết quả là gợi ý thử nghiệm, không phải xác suất hay bản dịch câu. Đối chiếu bằng chính bản ghi không đánh giá được độ chính xác với người mới.
+1. Mở trang dịch ở `127.0.0.1` trên Chromium hỗ trợ WebGL và OffscreenCanvas. Bấm **Đổi chiều**, chọn **Một từ** hoặc **Cả câu**. Mỗi lượt chỉ có một người ký, thấy rõ cả hai vai và tay. MediaPipe Holistic 0.5.1675471629 và Hands chạy trên máy, tải từ chính frontend khi bắt đầu dùng.
+2. **Mở MP4** nhận tệp `.mp4` tối đa 100 MiB, ưu tiên H.264, dài 0,3–8 giây cho từ hoặc 0,5–16 giây cho câu. Video được đọc theo thời gian gốc khoảng 15 khung/giây, mỗi lần một khung. Có thể **Hủy** hoặc xem lại rồi **Đóng video**. Không cần quyền camera.
+3. **Bật camera** yêu cầu quyền webcam, không dùng micro. Bấm **Bắt đầu ký** rồi **Kết thúc** trong 8 hoặc 16 giây tương ứng. Chỉ hình xem trước webcam phản chiếu. Quá hạn sẽ bỏ đoạn. **Tắt camera**, đổi chiều hoặc rời trang dừng luồng và hủy yêu cầu đang chờ.
+4. Cả hai nguồn chỉ gửi JSON `times` (giây tăng dần) và `frames` (44 điểm `[x,y,độ tin cậy]` theo pixel: hai vai, 21 điểm tay trái, 21 điểm tay phải). Không gửi hình, tên tệp, điểm mặt hoặc âm thanh. API không ghi đoạn vào kho. `422` nếu thiếu điểm hoặc sai dữ liệu, `503` khi không có mẫu dùng được, `suggestions: []` khi không đủ gần.
+5. `POST /api/suggest` (5–180 khung, 0,2–8 giây) so cổ tay và ngón trên 24 mốc, trả tối đa ba từ. `POST /api/sentence` (8–360 khung, 0,4–16 giây) trả các cách diễn đạt cùng chuỗi ViSign hoặc một câu suy từ động từ có hướng. Mỗi gợi ý có `text`, `method`, `source`, `labels`, `references`. Đây là tập đóng, chưa đo trên người mới.
+
+Chạy `prepare-motion` để có mẫu ViSign trong chỉ mục v3. Khi khởi động, API cũng đọc pose QIPEDC từ các cặp hợp lệ `D0138`, `D0139`, `D0141`, `D0142`, `W04056B` để so hướng của động từ “yêu”. Khi nâng cấp từ v3, chỉ cần dựng lại `frontend` và `vsl`, tạo lại `api` và `frontend`. Xem [các phép thử và điều kiện dữ liệu](docs/research/vsl-reverse.md).
 
 ### Nhập video đóng góp và duyệt từng cặp
 

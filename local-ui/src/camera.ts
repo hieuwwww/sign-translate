@@ -17,9 +17,17 @@ interface Suggestion {
   region: string | null;
   video_id: string;
 }
+interface Sentence {
+  text: string;
+  labels: string[];
+  method: 'sequence' | 'direction';
+  source: 'ViSign' | 'QIPEDC';
+  references: string[];
+}
 
 const handPaths = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12], [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [17, 0]];
 const modelError = 'Không chạy được mô hình nhận diện. Hãy kiểm tra WebGL và thử lại trên trình duyệt mới.';
+const fileError = 'Không đọc được video MP4. Hãy chọn tệp có hình ảnh, ưu tiên MP4 mã hóa H.264.';
 
 function draw(ctx: CanvasRenderingContext2D, marks: Landmark[] | undefined, paths: number[][], color: string) {
   if (!marks?.length) return;
@@ -50,7 +58,11 @@ function draw(ctx: CanvasRenderingContext2D, marks: Landmark[] | undefined, path
 export class CameraComponent implements OnDestroy {
   readonly video = viewChild.required<ElementRef<HTMLVideoElement>>('feed');
   readonly overlay = viewChild.required<ElementRef<HTMLCanvasElement>>('overlay');
-  readonly phase = signal<'off' | 'permission' | 'loading' | 'ready' | 'signing' | 'searching'>('off');
+  readonly phase = signal<'off' | 'permission' | 'loading' | 'ready' | 'signing' | 'reading' | 'searching' | 'replay'>('off');
+  readonly sentence = signal(false);
+  readonly fileName = signal('');
+  readonly progress = signal(0);
+  readonly sentences = signal<Sentence[]>([]);
   readonly tracking = signal('');
   readonly error = signal('');
   readonly suggestions = signal<Suggestion[]>([]);
@@ -58,6 +70,7 @@ export class CameraComponent implements OnDestroy {
   readonly chosen = signal('');
   private session?: AbortController;
   private stream?: MediaStream;
+  private objectUrl?: string;
   private worker?: Worker;
   private animation = 0;
   private deadline?: ReturnType<typeof setTimeout>;
@@ -65,6 +78,92 @@ export class CameraComponent implements OnDestroy {
   private started = 0;
   private frames: number[][][] = [];
   private times: number[] = [];
+
+  get limit() { return this.sentence() ? 16 : 8; }
+
+  setMode(sentence: boolean) {
+    if (this.phase() !== 'off' && this.phase() !== 'ready') return;
+    this.dismiss();
+    this.chosen.set('');
+    this.error.set('');
+    this.sentence.set(sentence);
+  }
+
+  async openFile(file: File) {
+    if (this.session) return;
+    if (!/\.mp4$/i.test(file.name)) return this.stop('Hãy chọn video có đuôi .mp4.');
+    if (file.size > 100 * 1024 * 1024) return this.stop('Tệp quá lớn. Hãy chọn video MP4 tối đa 100 MiB.');
+    this.error.set('');
+    this.fileName.set(file.name);
+    this.phase.set('reading');
+    this.progress.set(0);
+    const session = this.session = new AbortController();
+    const {signal} = session;
+    const video = this.video().nativeElement;
+    this.watchdog = setTimeout(() => this.stop(fileError), 15000);
+    try {
+      const header = await file.slice(4, 8).text();
+      if (signal.aborted) return;
+      if (header !== 'ftyp') return this.stop(fileError);
+      video.addEventListener('error', () => this.stop(fileError), {signal});
+      video.addEventListener('loadeddata', () => {
+        const {duration, videoWidth, videoHeight} = video;
+        if (!Number.isFinite(duration) || !videoWidth || !videoHeight) return this.stop(fileError);
+        if (duration > this.limit || duration < (this.sentence() ? .5 : .3)) {
+          return this.stop(`Hãy chọn video dài từ ${this.sentence() ? '0,5' : '0,3'} đến ${this.limit} giây.`);
+        }
+        this.readFrames(video, signal);
+      }, {once: true, signal});
+      video.src = this.objectUrl = URL.createObjectURL(file);
+    } catch {
+      if (!signal.aborted) this.stop(fileError);
+    }
+  }
+
+  private readFrames(video: HTMLVideoElement, signal: AbortSignal) {
+    // Seek only after the previous inference completes. A slow device takes
+    // longer to finish but sees the same video timestamps and never queues frames.
+    // Fragmented MP4 can revise the duration as we seek. Keep one clock.
+    const duration = video.duration;
+    const count = Math.ceil(duration * 15);
+    let position = 0;
+    const advance = () => {
+      clearTimeout(this.watchdog);
+      this.progress.set(Math.round(100 * position / count));
+      if (position === count) {
+        this.worker?.terminate();
+        this.worker = undefined;
+        video.currentTime = 0;
+        void this.finish();
+        return;
+      }
+      this.watchdog = setTimeout(() => this.stop(modelError), 40000);
+      const time = (position + .5) * duration / count;
+      video.addEventListener('seeked', async () => {
+        try {
+          const bitmap = await createImageBitmap(video, {resizeWidth: Math.min(640, video.videoWidth)});
+          if (signal.aborted) return bitmap.close();
+          this.worker!.postMessage({bitmap, time: time * 1000}, [bitmap]);
+        } catch {
+          if (!signal.aborted) this.stop(fileError);
+        }
+      }, {once: true, signal});
+      video.currentTime = time;
+    };
+    this.started = 0;
+    try {
+      const worker = this.worker = new Worker('assets/holistic/worker.js');
+      worker.onerror = () => { if (!signal.aborted) this.stop(modelError); };
+      worker.onmessage = ({data}: MessageEvent<Detection>) => {
+        if (worker !== this.worker) return;
+        if (data.failed) return this.stop(modelError);
+        this.render(data);
+        position++;
+        advance();
+      };
+      advance();
+    } catch { this.stop(modelError); }
+  }
 
   async start() {
     if (this.session) return;
@@ -144,7 +243,8 @@ export class CameraComponent implements OnDestroy {
       : !left?.length && !right?.length ? 'Hãy đưa tay vào khung hình.'
       : !face?.length ? 'Đã thấy tay. Hãy nhìn về phía camera.' : 'Đã thấy vai, mặt và bàn tay.');
     if (this.phase() === 'loading') this.phase.set('ready');
-    if (this.phase() !== 'signing' || capturedAt < this.started || this.times.length >= 180) return;
+    if ((this.phase() !== 'signing' && this.phase() !== 'reading') || capturedAt < this.started ||
+        this.times.length >= (this.sentence() ? 360 : 180)) return;
     const point = (p?: Landmark) => p ? [p.x * canvas.width, p.y * canvas.height, p.visibility ?? 1] : [0, 0, 0];
     const hand = (points?: Landmark[]) => Array.from({length: 21}, (_, i) => point(points?.[i]));
     this.frames.push([point(pose?.[11]), point(pose?.[12]), ...hand(left), ...hand(right)]);
@@ -161,40 +261,46 @@ export class CameraComponent implements OnDestroy {
     this.deadline = setTimeout(() => {
       this.clearSegment();
       this.phase.set('ready');
-      this.error.set('Đã quá 8 giây. Hãy ký một từ rồi bấm Kết thúc.');
-    }, 8000);
+      this.error.set(`Đã quá ${this.limit} giây. Hãy ký ngắn hơn rồi bấm Kết thúc.`);
+    }, this.limit * 1000);
   }
 
   async finish() {
-    if (this.phase() !== 'signing' || !this.session) return;
+    if ((this.phase() !== 'signing' && this.phase() !== 'reading') || !this.session) return;
     const {signal} = this.session;
     const body = JSON.stringify({frames: this.frames, times: this.times});
-    const short = this.times.length < 5;
+    const sentence = this.sentence();
+    const next = this.fileName() ? 'replay' : 'ready';
+    const short = this.times.length < (sentence ? 8 : 5);
     this.clearSegment();
     if (short) {
-      this.phase.set('ready');
+      this.phase.set(next);
       this.error.set('Chưa có đủ khung hình. Hãy ký chậm hơn rồi bấm Kết thúc.');
       return;
     }
     this.phase.set('searching');
     try {
-      const response = await fetch('/api/suggest', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      const response = await fetch(sentence ? '/api/sentence' : '/api/suggest', {method: 'POST', headers: {'Content-Type': 'application/json'},
         body, signal: AbortSignal.any([signal, AbortSignal.timeout(15000)])});
       const result = await response.json();
       if (signal.aborted) return;
       if (!response.ok) this.error.set(result.message || 'Không so được mẫu. Hãy thử lại.');
-      else if (!result.suggestions.length) this.error.set('Chưa có mẫu đủ gần. Hãy thử ký lại một từ.');
+      else if (!result.suggestions.length) this.error.set(sentence
+        ? 'Chưa nhận ra câu trong kho mẫu. Hãy thử một câu ngắn hơn hoặc tra từng từ.'
+        : 'Chưa có mẫu đủ gần. Hãy thử ký lại một từ.');
+      else if (sentence) this.sentences.set(result.suggestions);
       else this.suggestions.set(result.suggestions);
     } catch {
       if (!signal.aborted) this.error.set('Không kết nối được máy chủ cục bộ. Hãy thử lại.');
     } finally {
-      if (!signal.aborted) this.phase.set('ready');
+      if (!signal.aborted) this.phase.set(next);
     }
   }
 
   dismiss() {
     this.sample.set(null);
     this.suggestions.set([]);
+    this.sentences.set([]);
   }
 
   private clearSegment() {
@@ -212,7 +318,16 @@ export class CameraComponent implements OnDestroy {
     clearTimeout(this.watchdog);
     this.worker?.terminate();
     this.worker = undefined;
-    this.video().nativeElement.srcObject = null;
+    const video = this.video().nativeElement;
+    video.srcObject = null;
+    if (this.objectUrl) {
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
+      URL.revokeObjectURL(this.objectUrl);
+      this.objectUrl = undefined;
+    }
+    this.fileName.set('');
     this.overlay().nativeElement.width = 0;
     this.clearSegment();
     this.dismiss();

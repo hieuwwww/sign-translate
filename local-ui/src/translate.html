@@ -18,14 +18,14 @@
 <main [class.dragging]="dragging()" [class.reverse]="reverse()" (drop)="drop($event)"
   (dragover)="$event.preventDefault(); dragging.set(!reverse())" (dragleave)="dragging.set(false)">
   <div class="direction">
-    @if (reverse()) { <h2 id="camera-title">Ký hiệu qua webcam</h2> }
+    @if (reverse()) { <h2 id="camera-title">Ngôn ngữ ký hiệu</h2> }
     @else { <label for="vietnamese">Tiếng Việt</label> }
     <button type="button" class="swap" aria-label="Đổi chiều" (click)="swap()"
-      [title]="reverse() ? 'Nhập tiếng Việt' : 'Tra từ qua webcam'">
+      [title]="reverse() ? 'Nhập tiếng Việt' : 'Nhận dạng từ camera hoặc MP4'">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18l-5-5m5 13H3l5 5"/></svg>
       <span>Đổi chiều</span>
     </button>
-    <h2 id="target">{{ reverse() ? 'Tiếng Việt · Gợi ý từ' : dictionaryOnly || pairedEntry ? 'Từ điển QIPEDC' : mixed() ? 'Chuỗi ký hiệu' : item && !item.metadata ? 'Tệp trên máy' : 'Ký hiệu miền Bắc (Thái Nguyên)' }}</h2>
+    <h2 id="target">{{ reverse() ? 'Tiếng Việt' : dictionaryOnly || pairedEntry ? 'Từ điển QIPEDC' : mixed() ? 'Chuỗi ký hiệu' : item && !item.metadata ? 'Tệp trên máy' : 'Ký hiệu miền Bắc (Thái Nguyên)' }}</h2>
   </div>
 
   @if (reverse()) {
@@ -181,14 +181,14 @@
 
 <footer>
   @if (reverse()) {
-    <p>Gợi ý thử nghiệm theo chuyển động của từng từ. Hãy xem mẫu để đối chiếu trước khi chọn.</p>
+    <p>Gợi ý thử nghiệm trong phạm vi kho mẫu. Hãy đối chiếu với người ký khi nghĩa chưa rõ.</p>
   } @else {
     <p>Ưu tiên mẫu nguyên câu. Bản ghép từ các ký hiệu rời chưa được duyệt nghĩa và có thể thiếu nét mặt.</p>
   }
   <details>
     <summary>Nguồn dữ liệu và giấy phép</summary>
     @if (!clip && item?.metadata; as meta) { <p>{{ meta.attribution }}</p> }
-    @if (reverse()) { <p>Tra từ từ mẫu ViSign-V1 (CC BY 4.0) và QIPEDC. Theo dõi điểm bằng MediaPipe Holistic (Apache 2.0).</p> }
+    @if (reverse()) { <p>So chuyển động với mẫu ViSign-V1 (CC BY 4.0) và QIPEDC. Theo dõi điểm bằng MediaPipe Holistic và Hands (Apache 2.0).</p> }
     @if (entries().length || reverse() || mixed()) { <p>Từ điển và video ký hiệu: QIPEDC (Bộ Giáo dục và Đào tạo). Mã không ghi vùng chưa được xác nhận là dùng chung cả nước.</p> }
     <p>Giao diện cục bộ tùy chỉnh từ Rylo Translate © 2022 Nagish Inc.
       <a href="LICENSE.md">Giấy phép giao diện</a> · <a href="3rdpartylicenses.txt">Thư viện</a>

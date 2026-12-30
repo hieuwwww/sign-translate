@@ -4,7 +4,9 @@ Nhập **xin lỗi** rồi nhấn **Dịch**. App mở **Pose** trước và t�
 
 Thử **Tôi không uống nước.** để xem `TÔI → NƯỚC → UỐNG → KHÔNG` sau khi [bật VnCoreNLP](DOCKER.md#ngữ-pháp-và-vncorenlp-cục-bộ). Đây là bản ghép thử từ bốn ký hiệu rời, chưa duyệt nghĩa. Khi không có video trọn câu, app chỉ phát pose. Với **ông bà** hoặc **cấp cứu**, app mở cặp Pose và Video nếu đã [nhập mẫu QIPEDC](DOCKER.md#nhập-pose-qipedc-và-lập-chỉ-mục-webcam). Nếu chưa có cặp, chọn **Xem video QIPEDC** để xem qua mạng.
 
-Muốn tìm từ theo động tác? Bấm **Đổi chiều** (⇄), **Bật camera** và cho phép dùng webcam. Khi thấy khung xương, bấm **Bắt đầu ký**, ký một từ rồi bấm **Kết thúc** trong 8 giây. Xem lại mẫu trước khi chọn một gợi ý. Đây là tìm từ theo chuyển động, chưa dịch câu liên tục hay đo độ chính xác trên người mới.
+**Từ ký hiệu sang tiếng Việt:** bấm **Đổi chiều** rồi chọn **Một từ** (tối đa 8 giây) hoặc **Cả câu** (tối đa 16 giây). Bấm **Mở MP4** để xử lý một đoạn trên máy, hoặc **Bật camera → Bắt đầu ký → Kết thúc**. Trình duyệt trích điểm, chỉ gửi thời gian và 44 điểm vai, bàn tay đến API cục bộ.
+
+Thử tải [video QIPEDC D0140](https://qipedc.moet.gov.vn/videos/D0140.mp4), chọn **Cả câu → Mở MP4**. Với các mẫu QIPEDC đã nhập, kết quả mong đợi là **“Bạn ấy yêu tôi.”** Đây là thử nghiệm trong tập câu giới hạn. Xem [phép đối chứng và cách chạy lại](docs/research/vsl-reverse.md) và [báo cáo toàn dự án](docs/vsl-slides.html) (tải HTML để trình chiếu ngoại tuyến).
 
 ## Mở app
 

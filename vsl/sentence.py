@@ -137,23 +137,33 @@ def _segments(query: np.ndarray, words: np.ndarray) -> np.ndarray:
     for i in range(0, n, 12):
         cost, union = motion.costs(query[i:i + 12, None, None], words)
         costs.append(cost.sum(axis=-1) / np.maximum(1, union.sum(axis=-1)))
-    grid = np.concatenate(costs).transpose(0, 2, 1)
+    grid = np.concatenate(costs)
+    # Even a match free to choose any phase cannot beat this lower bound.
+    # Drop impossible segments before running the more expensive alignment.
+    lower = np.vstack((np.zeros(len(words)), grid.min(axis=2).cumsum(axis=0)))
     segments = np.full((len(words), n + 1, n + 1), np.inf, dtype=np.float32)
     for length in range(4, n - 3):
-        starts = np.arange(n - length + 1)
+        starts, ids = np.nonzero(lower[length:] - lower[:-length] <= .25 * length)
+        if not len(starts):
+            continue
+        # Anchor both ends so a fragment cannot stand in for a whole sign.
+        # Inside, allow a lead or lag of up to 3 of the 24 reference phases.
+        # Each observation contributes; phase can hold or advance, never rewind.
         phases = np.linspace(0, motion.STEPS - 1, length).round().astype(int)
-        score = grid[starts[:, None] + np.arange(length), phases].mean(axis=1)
+        outside = np.abs(phases[:, None] - np.arange(motion.STEPS)) > 3
+        score = grid[starts, ids]
+        score[:, 1:] = np.inf
+        for offset in range(1, length - 1):
+            np.minimum.accumulate(score, axis=1, out=score)
+            score += grid[starts + offset, ids]
+            score[:, outside[offset]] = np.inf
         # A good prefix cannot compensate for an unknown or missing word.
-        segments[:, starts, starts + length] = np.where(score <= .25, score * length, np.inf).T
+        best = score.min(axis=1) + grid[starts + length - 1, ids, -1]
+        segments[ids, starts, starts + length] = np.where(best <= .25 * length, best, np.inf)
     return segments
 
 
-def decode(frames: np.ndarray, times: np.ndarray, index: Index) -> list[dict]:
-    query = motion.features(frames, times, sequence=True)
-    if index.roles:
-        result = recognize(motion.features(frames, times), index.roles)
-        if result:
-            return result
+def match_sequence(query: np.ndarray, index: Index) -> list[dict]:
     query = _active_sign(query)
     if not index.paths or len(query) < 8:
         return []
@@ -176,3 +186,12 @@ def decode(frames: np.ndarray, times: np.ndarray, index: Index) -> list[dict]:
     if not ranked or len(ranked) > 1 and ranked[1][0] - ranked[0][0] < .025:
         return []
     return list(ranked[0][1].values())
+
+
+def decode(frames: np.ndarray, times: np.ndarray, index: Index) -> list[dict]:
+    query = motion.features(frames, times, sequence=True)
+    if index.roles:
+        result = recognize(motion.features(frames, times), index.roles)
+        if result:
+            return result
+    return match_sequence(query, index)

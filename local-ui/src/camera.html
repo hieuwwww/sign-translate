@@ -1,19 +1,29 @@
 @let state = phase();
 <div class="camera-input" role="region" aria-labelledby="camera-title">
-  <div class="camera-frame" [hidden]="state === 'off' || state === 'permission'">
-    <video #feed muted playsinline aria-label="Hình camera phản chiếu"></video>
-    <canvas #overlay width="0" aria-hidden="true"></canvas>
+  <fieldset class="recognition-mode" [disabled]="state !== 'off' && state !== 'ready'">
+    <legend>Nhận dạng</legend>
+    <label for="one-word"><input id="one-word" type="radio" name="mode" [checked]="!sentence()" (change)="setMode(false)">Một từ</label>
+    <label for="whole-sentence"><input id="whole-sentence" type="radio" name="mode" [checked]="sentence()" (change)="setMode(true)">Cả câu</label>
+  </fieldset>
+  <div class="camera-frame" [class.from-file]="fileName()" [hidden]="state === 'off' || state === 'permission'">
+    <video #feed muted playsinline [controls]="state === 'replay'" [attr.aria-label]="fileName() || 'Hình camera phản chiếu'"></video>
+    <canvas #overlay width="0" aria-hidden="true" [hidden]="fileName() && state !== 'reading'"></canvas>
   </div>
   @if (state === 'off') {
-    <h3>Tra một từ bằng ký hiệu</h3>
-    <p>Đặt camera ngang tầm mắt, để mặt, vai và hai tay trong khung hình.</p>
-    <p class="hint">Hình ảnh được xử lý trong trình duyệt. Khi bấm Kết thúc, chỉ tọa độ vai, bàn tay, độ tin cậy và thời gian được gửi tới máy chủ cục bộ. Không dùng micro.</p>
+    <p>Chọn video hoặc bật camera. Giữ mặt, vai và hai tay trong khung hình.</p>
+    <p class="hint" id="file-hint">Một {{ sentence() ? 'câu' : 'từ' }} mỗi lượt, tối đa {{ limit }} giây. Tệp MP4 tối đa 100 MiB.</p>
+  } @else if (fileName()) {
+    <p class="hint">{{ fileName() }}</p>
+    @if (state === 'reading') {
+      <label for="file-progress">Đang đọc video · {{ progress() }}%</label>
+      <progress id="file-progress" [value]="progress()" max="100"></progress>
+    }
   }
   <p role="status">
     @switch (state) {
       @case ('permission') { Hãy cho phép trình duyệt sử dụng camera. }
       @case ('loading') { Đang tải mô hình nhận diện trên máy… }
-      @case ('signing') { <strong>Đang ghi động tác · Tối đa 8 giây</strong> }
+      @case ('signing') { <strong>Đang ghi động tác · Tối đa {{ limit }} giây</strong> }
       @case ('searching') { Đang so với các mẫu ký hiệu… }
       @case ('ready') { {{ tracking() }} }
     }
@@ -25,6 +35,14 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="13" height="14" rx="3"/><path d="m15 10 7-4v12l-7-4"/></svg>
         Bật camera
       </button>
+      <input type="file" accept=".mp4,video/mp4" #picker hidden aria-label="Chọn video MP4"
+        (change)="picker.files?.[0] && openFile(picker.files![0]); picker.value = ''">
+      <button class="open" type="button" (click)="picker.click()" aria-describedby="file-hint">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19V5h7l2 3h9v11H3Zm0 0 3-8h15"/></svg>
+        Mở MP4
+      </button>
+    } @else if (fileName()) {
+      <button class="open" type="button" (click)="stop()">{{ state === 'replay' ? 'Đóng video' : 'Hủy' }}</button>
     } @else {
       @if (state === 'ready') {
         <button type="button" class="primary" (click)="begin()">Bắt đầu ký</button>
@@ -34,12 +52,34 @@
       <button type="button" (click)="stop()">Tắt camera</button>
     }
   </div>
+  @if (state === 'off') {
+    <p class="hint">Video được xử lý trong trình duyệt. Máy chủ cục bộ chỉ nhận điểm vai, bàn tay, độ tin cậy và thời gian. Không dùng micro.</p>
+  }
 </div>
 <div class="camera-results" role="region" aria-labelledby="target">
   <output aria-live="polite">
     @if (chosen()) { Đã chọn: <strong>{{ chosen() }}</strong> }
   </output>
-  @if (suggestions().length) {
+  @if (sentences().length) {
+    <h3>Gợi ý câu tiếng Việt</h3>
+    @for (item of sentences(); track item.text) {
+      <div class="suggestion">
+        <div><strong aria-live="polite">{{ item.text }}</strong>
+          @if (item.method === 'direction') {
+            <p class="hint">Theo hình bàn tay và hướng chuyển động</p>
+          } @else {
+            <p class="hint">{{ item.labels.join(' → ') }}</p>
+          }
+          <p class="hint">Mẫu đối chiếu: {{ item.source }} · {{ item.references.join(' + ') }}</p>
+        </div>
+        @if (sentences().length > 1) {
+          <button type="button" (click)="chosen.set(item.text)" [attr.aria-label]="'Chọn ' + item.text"
+            [attr.aria-pressed]="chosen() === item.text">Chọn</button>
+        }
+      </div>
+    }
+    @if (sentences().length > 1) { <p>Cùng một chuỗi ký hiệu có nhiều cách diễn đạt. Hãy chọn theo ngữ cảnh.</p> }
+  } @else if (suggestions().length) {
     <h3 aria-live="polite">{{ suggestions().length }} gợi ý thử nghiệm</h3>
     @for (item of suggestions(); track item.id) {
       <div class="suggestion">
@@ -58,9 +98,13 @@
       </div>
     }
     <button type="button" (click)="dismiss()">Bỏ qua</button>
-  } @else if (!chosen()) {
-    <h3>Cách tìm từ</h3>
-    <p>Bấm <strong>Bắt đầu ký</strong>, thực hiện một động tác rồi bấm <strong>Kết thúc</strong>.</p>
-    <p class="hint">Tối đa ba từ có chuyển động gần nhất sẽ hiện ở đây. Bạn có thể xem mẫu, chọn từ hoặc ký lại.</p>
+  } @else if (!chosen() && !error()) {
+    <h3>{{ sentence() ? 'Cách nhận dạng câu' : 'Cách tìm từ' }}</h3>
+    <p>Với camera, bấm <strong>Bắt đầu ký</strong> rồi <strong>Kết thúc</strong> khi ký xong. Với MP4, chọn tệp để xử lý ngay.</p>
+    @if (sentence()) {
+      <p class="hint">Thử một câu ngắn như “Tôi không biết”. Hệ thống chỉ nhận một số chuỗi đã có mẫu và các câu dùng động từ “yêu” có hướng.</p>
+    } @else {
+      <p class="hint">Tối đa ba từ có chuyển động gần nhất sẽ hiện ở đây. Bạn có thể xem mẫu, chọn từ hoặc ký lại.</p>
+    }
   }
 </div>

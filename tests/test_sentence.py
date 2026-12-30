@@ -81,6 +81,17 @@ class SentenceTests(unittest.TestCase):
             self.assertEqual(response.json()['code'], 'invalid_gesture')
             self.assertNotIn('dap-an', response.text)
 
+    def test_slow_start_and_fast_finish_within_each_sign(self):
+        left, right = path(-1.2, 1.2), path(1.2, -1.2)
+        right[:, 23:, 1] -= 140  # the return sweep is at a different height
+        client = self.client([('Đi học.', ['ĐI', 'HỌC'], [])], {'ĐI': left, 'HỌC': right})
+        # The hands pass the same positions in order, but accelerate during each sweep.
+        ramp = np.round(np.linspace(0, 1, 30) ** 1.7 * 29).astype(int)
+        result = client.post('/api/sentence', json=example(left[ramp], right[ramp]))
+        self.assertEqual([x['text'] for x in result.json()['suggestions']], ['Đi học.'])
+        for bad in (example(right[ramp], left[ramp]), example(left[ramp]), example(left, left)):
+            self.assertEqual(client.post('/api/sentence', json=bad).json()['suggestions'], [])
+
     def test_roles_can_come_from_two_distinct_recordings(self):
         self.assertTrue(hasattr(api, 'sentence'), 'Thiếu bộ giải mã câu')
         a, b, c = path(-1, -.6), path(-.3, .3), path(.9, .5)
