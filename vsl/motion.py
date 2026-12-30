@@ -10,7 +10,7 @@ import numpy as np
 from . import catalog, compose, events, lexicon, pairs, pose, qipedc, qmedia
 
 INDEX = 'motion.npz'
-INDEX_VERSION = 3  # v2 features, rebuilt with the verified QIPEDC lookup labels
+INDEX_VERSION = 4  # trim idle hands and isolated detections before sampling
 STEPS = 24
 SHAPE = (STEPS, 2, 23)  # presence, wrist xy, 10 finger joints relative to wrist
 JOINTS = [2, 4, 6, 8, 10, 12, 14, 16, 18, 20]
@@ -82,9 +82,7 @@ def resample(track: np.ndarray, times: np.ndarray, *, sequence: bool = False) ->
     if events.outages(times).size:
         raise ValueError('Đoạn ghi bị gián đoạn. Hãy ký lại cả câu.' if sequence else
                          'Đoạn ghi bị gián đoạn. Hãy ký lại từ đầu.')
-    # A lowered hand often disappears below the webcam. Exclude idle detections
-    # consistently in both the query and the dictionary, including long lead-ins.
-    valid = (track[..., 0] > 0) & (track[..., 2] < .9)
+    valid = events.active_hands(track, times)
     valid[:, valid.sum(axis=0) < 4] = False
     active = np.flatnonzero(valid.any(axis=1))
     if len(active) < 5:

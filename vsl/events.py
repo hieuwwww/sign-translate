@@ -15,6 +15,59 @@ def outages(times: np.ndarray) -> np.ndarray:
     return np.flatnonzero(np.diff(times) > min(.5, (times[-1] - times[0]) / 2)) + 1
 
 
+def _low_motion(vector: np.ndarray) -> np.ndarray:
+    """Entirely low signs need more evidence than dangling or swinging arms."""
+    active = np.zeros(vector.shape[:2], dtype=bool)
+    for hand, seen in enumerate((vector[..., 0] > 0).T):
+        edges = np.flatnonzero(np.diff(np.r_[False, seen, False]))
+        for start, stop in edges.reshape(-1, 2):
+            if stop - start < 5:
+                continue
+            low, high = np.percentile(vector[start:stop, hand, 1:], [10, 90], axis=0)
+            span = high - low
+            if np.linalg.norm(span[:2]) >= .15 and span[2:].mean() > .05:
+                active[start:stop, hand] = True
+    return active
+
+
+def active_hands(vector: np.ndarray, times: np.ndarray) -> np.ndarray:
+    """Trim each hand independently within one uninterrupted recording."""
+    active = (vector[..., 0] > 0) & (vector[..., 2] < .9)
+    if not (active[:-2] & active[1:-1] & active[2:]).any():
+        active |= _low_motion(vector)
+    observed = times[active.any(axis=1)]
+    for hand, seen in enumerate(active.T):
+        # Require a run of three, or a pair with a nearby observation (even
+        # from the other hand). This confirms an edge, never fills the gap.
+        runs = np.flatnonzero(np.diff(np.r_[False, seen, False])).reshape(-1, 2)
+        lengths = runs[:, 1] - runs[:, 0]
+        supported = lengths >= 3
+        for i in np.flatnonzero(lengths == 2):
+            start, end = runs[i]
+            nearby = (observed >= times[start] - .1) & (observed <= times[end - 1] + .1)
+            # Sparse captures may have only two measurements of a turn.
+            supported[i] = nearby.sum() >= 3 or seen.sum() < 8
+        sustained = runs[supported]
+        if not len(sustained) or seen.sum() < 3:
+            seen[:] = False
+            continue
+        seen[:sustained[0, 0]] = False
+        seen[sustained[-1, 1]:] = False
+
+        # A low wrist alone is ambiguous. Require a quiet wrist AND fingers
+        # for 200 ms; a raised hold, even motionless, is part of the sign.
+        for step in (1, -1):
+            indices = np.flatnonzero(seen)[::step]
+            if not len(indices):
+                break
+            points = vector[indices, hand, 1:]
+            quiet = (points[:, 1] >= .6) & (np.abs(points - points[0]).max(axis=1) < .05)
+            edge = indices[:np.logical_and.accumulate(quiet).sum()]
+            if len(edge) >= 3 and abs(times[edge[-1]] - times[edge[0]]) >= .2:
+                seen[edge] = False
+    return active
+
+
 def split(vector: np.ndarray) -> np.ndarray:
     """Start a run at a visibility change, turn, or sufficient hand travel."""
     seen = vector[..., 0] > 0
@@ -77,6 +130,8 @@ def draft(vector: np.ndarray, times: np.ndarray) -> dict:
     words, seconds = [], []
     # Restart turn detection and arrow endpoints on each continuous recording.
     for run, clock in zip(np.split(vector, gaps), np.split(times, gaps)):
+        run = run.copy()
+        run[..., 0] = active_hands(run, clock)
         for box, time in _boxes(run, clock):
             words.append(box)
             seconds.append(time)

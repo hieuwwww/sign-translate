@@ -20,6 +20,24 @@ def signing():
 
 
 class MotionTests(PairCase):
+    def test_rest_padding_and_edge_hits_do_not_shift_signing_phases(self):
+        frames, times = signing()
+        padding = np.repeat(frames[:1], 12, axis=0)
+        padding[:, 23:, 1] += 95
+        padding[::2, 23:, 0] += 2
+        for rest in ('low', 'isolated'):
+            if rest == 'isolated':
+                padding[:, 23:, 2] = 0
+                padding[3, 23:, 2] = 1
+                padding[3, 23:, 0] += 170
+            padded = np.concatenate([padding, frames, padding[::-1]])
+            clock = np.arange(len(padded)) / 30
+            for sequence in (False, True):
+                with self.subTest(rest=rest, sequence=sequence):
+                    expected = motion.features(frames, times, sequence=sequence)
+                    observed = motion.features(padded, clock, sequence=sequence)
+                    np.testing.assert_allclose(observed, expected, atol=1e-6)
+
     def test_invariance(self):
         frames, times = signing()
         expected = motion.features(frames, times)
@@ -136,6 +154,8 @@ class MotionTests(PairCase):
             qmedia.prepare(self.root, 'local', [])
         media = api.dictionary_clips(self.root, entries)
         keys = [['D0151B', media['D0151B'].pose_digest]]
-        np.savez(self.root / motion.INDEX, version=1, keys=keys, values=motion.features(*signing())[None])
-        candidates, _ = motion.load(self.root, {}, media, entries)
-        self.assertEqual(candidates, [])
+        for version in (1, 3):  # clip-centred coordinates or untrimmed edge detections
+            with self.subTest(version=version):
+                np.savez(self.root / motion.INDEX, version=version, keys=keys, values=motion.features(*signing())[None])
+                candidates, _ = motion.load(self.root, {}, media, entries)
+                self.assertEqual(candidates, [])

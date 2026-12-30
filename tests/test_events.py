@@ -13,6 +13,74 @@ from vsl import api, events, motion, qipedc, qmedia, sentence
 
 
 class EventTests(unittest.TestCase):
+    def test_brief_observations_supported_by_nearby_hands_survive(self):
+        frames, times = signing()
+        frames[:] = frames[0]
+        frames[2, 23:, 2] = 0  # a brief occlusion during the lift
+        frames[20:, 23:, 2] = 0
+        frames[25:27, 23:, 2] = 1
+        frames[25:27, 23:, 0] += 120
+        frames[27, 2:23] = frames[26, 23:]  # tracker swaps hands on exit
+        draft = events.draft(motion.normalized(frames, times), times)
+        self.assertEqual(draft['times'], [0., times[3], times[25]])
+        self.assertNotIn('S22a', draft['fsw'])
+
+    def test_low_sign_requires_wrist_and_finger_motion_in_the_same_run(self):
+        frames, times = signing()
+        frames[:, 23:, 1] += 180
+        track = motion.normalized(frames, times)
+        self.assertFalse(events.draft(track, times)['fsw'], 'arm sway alone is not a sign')
+        frames[15:, 24:, 1] -= 30
+        track = motion.normalized(frames, times)
+        self.assertIn('S22a', events.draft(track, times)['fsw'])
+        self.assertTrue(motion.resample(track, times)[:, 1, 0].all())
+        frames[14:16, 23:, 2] = 0
+        self.assertFalse(events.draft(motion.normalized(frames, times), times)['fsw'])
+
+    def test_rest_and_isolated_hits_do_not_extend_the_draft(self):
+        frames, times = signing()
+        frames[:] = frames[0]
+        times = 4 + times * 2
+        frames[:, 2:23] = frames[:, 23:]
+        frames[:, 2:23, 1] += 180  # idle second hand, still in view
+        frames[:, 23:, 2] = 0
+        frames[[2, 27, 28], 23:, 2] = 1  # brief edge detections
+        frames[10:15, 23:, 2] = frames[20:25, 23:, 2] = 1
+        frames[20:25, 23:, 0] += 110
+        # An isolated frame inside the gap is below the confidence cut-off.
+        frames[17, 23:, 2] = .39
+        track = motion.normalized(frames, times)
+        draft = events.draft(track, times)
+        self.assertEqual(draft['times'], [times[10], times[20]])
+        self.assertEqual(draft['fsw'].count('S'), 2)
+        self.assertTrue(track[:, 0, 0].all(), 'Trimming must not mutate the source')
+
+    def test_no_signwriting_from_low_rest_or_arrow_across_a_lowered_hand(self):
+        frames, times = signing()
+        frames[:] = frames[0]
+        frames[:, 23:, 1] += 180
+        self.assertEqual(events.draft(motion.normalized(frames, times), times), {'fsw': '', 'times': []})
+        frames[:10, 23:, 1] -= 180
+        frames[20:, 23:, 1] -= 180
+        frames[20:, 23:, 0] += 80
+        draft = events.draft(motion.normalized(frames, times), times)
+        self.assertEqual(draft['times'], [0, times[20]])
+        self.assertNotIn('S22a', draft['fsw'])
+
+    def test_still_low_padding_is_not_a_finger_sign_or_a_raised_hold(self):
+        frames, times = signing()
+        frames[:] = frames[0]
+        frames[:, 23:, 1] += 95  # low, but above the hard visibility cut-off
+        frames[::2, 23:, 0] += 2
+        frames[10:20, 23:, 1] -= 120
+        draft = events.draft(motion.normalized(frames, times), times)
+        self.assertEqual(draft['times'], [times[10]])
+        # A low hand actively flexing one finger is not a resting prefix.
+        frames[:10:2, 31, 1] -= 28
+        draft = events.draft(motion.normalized(frames, times), times)
+        self.assertEqual(draft['times'][0], 0.)
+        self.assertEqual(draft['times'][-1], times[10])
+
     def test_draft_does_not_join_stationary_holds_across_capture_outage(self):
         frames, times = signing()
         frames[:15] = frames[0]
