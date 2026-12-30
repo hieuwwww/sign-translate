@@ -27,7 +27,7 @@ def arguments():
     media.add_argument('--refresh', action='store_true', help='Tải và trích lại kể cả cặp còn đúng')
     media.add_argument('--jobs', type=int, default=1, choices=range(1, 5))
     prepare_poses = commands.add_parser('prepare-poses', help='Trích và kiểm tra từ điển pose cục bộ')
-    motion = commands.add_parser('prepare-motion', help='Lập chỉ mục gợi ý từ qua webcam')
+    motion = commands.add_parser('prepare-motion', help='Tạo bản nháp SignWriting và chỉ mục nhận dạng từ, câu')
     grammar = commands.add_parser('prepare-grammar', help='Tải VnCoreNLP và trích các cặp cấu trúc Việt–VSL')
     gloss = commands.add_parser('gloss', help='Thử trật tự ký hiệu theo ngữ pháp, không cần video')
     pairs = commands.add_parser('prepare-pairs', help='Nhập bảng MP4 và trích pose toàn đoạn')

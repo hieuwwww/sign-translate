@@ -1,12 +1,13 @@
 """Small, local nearest-example index. Never persist a webcam query."""
 
+import json
 import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from . import catalog, compose, lexicon, pose, qipedc, qmedia
+from . import catalog, compose, events, lexicon, pairs, pose, qipedc, qmedia
 
 INDEX = 'motion.npz'
 INDEX_VERSION = 3  # v2 features, rebuilt with the verified QIPEDC lookup labels
@@ -32,7 +33,7 @@ def observations(item) -> tuple[np.ndarray, np.ndarray]:
     return np.concatenate([xy, conf], axis=-1), np.arange(len(body)) / body.fps
 
 
-def features(frames: np.ndarray, times: np.ndarray, *, sequence: bool = False) -> np.ndarray:
+def normalized(frames: np.ndarray, times: np.ndarray) -> np.ndarray:
     """Input is pixel-space left/right shoulders, left hand, right hand. Times in seconds."""
     if (frames.shape != (len(times), 44, 3) or len(times) < 5 or not np.isfinite(frames).all() or
             not np.isfinite(times).all() or not (np.diff(times) > 0).all() or
@@ -52,15 +53,24 @@ def features(frames: np.ndarray, times: np.ndarray, *, sequence: bool = False) -
     xy = (frames[:, 2:, :2] - center) / scale
     hands = xy.reshape(-1, 2, 21, 2)
     wrist = hands[:, :, 0]
+    valid = present[:, 2:].reshape(-1, 2, 21).all(axis=2) & shoulders[:, None]
+    fingers = hands[:, :, JOINTS] - wrist[:, :, None]
+    return np.concatenate((valid[..., None], wrist, fingers.reshape(len(times), 2, -1)), axis=2)
+
+
+def features(frames: np.ndarray, times: np.ndarray, *, sequence: bool = False) -> np.ndarray:
+    return resample(normalized(frames, times), times, sequence=sequence)
+
+
+def resample(track: np.ndarray, times: np.ndarray, *, sequence: bool = False) -> np.ndarray:
     # A lowered hand often disappears below the webcam. Exclude idle detections
     # consistently in both the query and the dictionary, including long lead-ins.
-    valid = present[:, 2:].reshape(-1, 2, 21).all(axis=2) & shoulders[:, None] & (wrist[:, :, 1] < 0.9)
+    valid = (track[..., 0] > 0) & (track[..., 2] < .9)
     valid[:, valid.sum(axis=0) < 4] = False
     active = np.flatnonzero(valid.any(axis=1))
     if len(active) < 5:
         raise ValueError('Chưa thấy rõ bàn tay. Hãy đưa tay vào khung và ký lại.')
-    fingers = hands[:, :, JOINTS] - wrist[:, :, None]
-    samples = np.concatenate((wrist, fingers.reshape(len(times), 2, -1)), axis=2)
+    samples = track[..., 1:]
     if sequence:
         # Compress pauses between signs, without interpolating an entire sign
         # from sparse measurements or treating a lost hand as a zero vector.
@@ -98,23 +108,44 @@ def prepare(root: Path) -> dict:
     except FileNotFoundError:
         entries = {}
     media = qmedia.load(root, entries)
-    references = [(f'{s}:{label}', lexicon._path(root, s, label), digest) for (s, label), digest in index.items()]
-    references += [(code, root / qmedia.MEDIA / f'{code}.pose', r['pose_sha256'])
-                   for code, r in media.items() if eligible(r['entry'])]
+    references = [(f'{s}:{label}', lexicon._path(root, s, label), digest, True) for (s, label), digest in index.items()]
+    references += [(code, root / qmedia.MEDIA / f'{code}.pose', r['pose_sha256'], eligible(r['entry']))
+                   for code, r in media.items()]
+    references += [('pair:' + r['id'], root / 'pairs' / (r['pose_sha256'] + '.pose'), r['pose_sha256'], False)
+                   for r in pairs.load(root)]
     keys, values, skipped = [], [], []
-    for name, path, digest in references:
-        try:
-            item = pose.decode(lexicon.checked_bytes(path, digest))
-            values.append(features(*observations(item)))
-            keys.append((name, digest))
-        except (OSError, ValueError) as exc:
-            skipped.append(dict(id=name, reason=str(exc)))
+    missing = []
     with TemporaryDirectory(dir=root) as tmp:
+        inventory = Path(tmp) / 'signwriting.jsonl'
+        with inventory.open('w', encoding='utf-8') as out:
+            for name, path, digest, word in references:
+                try:
+                    item = pose.decode(lexicon.checked_bytes(path, digest))
+                    frames, times = observations(item)
+                    track = normalized(frames, times)
+                    draft = events.draft(track, times)
+                    if not draft['fsw']:
+                        raise ValueError('Không có sự kiện bàn tay quan sát được.')
+                except (OSError, ValueError) as exc:
+                    missing.append(dict(id=name, reason=str(exc)))
+                    if word:
+                        skipped.append(missing[-1])
+                    continue
+                record = dict(version=1, id=name, pose_sha256=digest, **draft)
+                print(json.dumps(record, ensure_ascii=False, allow_nan=False), file=out)
+                if word:
+                    try:
+                        values.append(resample(track, times))
+                        keys.append((name, digest))
+                    except ValueError as exc:
+                        skipped.append(dict(id=name, reason=str(exc)))
         file = Path(tmp) / INDEX
         np.savez_compressed(file, version=INDEX_VERSION, keys=np.asarray(keys, dtype=str).reshape(-1, 2),
                             values=np.asarray(values, dtype=np.float32).reshape(-1, *SHAPE))
+        inventory.replace(root / inventory.name)
         file.replace(root / INDEX)
-    return dict(usable=len(keys), eligible=len(references), qipedc_ready=len(media), skipped=skipped)
+    return dict(usable=len(keys), eligible=len(keys) + len(skipped), qipedc_ready=len(media), skipped=skipped,
+                drafts=len(references) - len(missing), missing_drafts=missing)
 
 
 def load(root: Path, singles: dict, media: dict, entries: dict) -> tuple[list, np.ndarray]:
