@@ -104,7 +104,7 @@ API trả `{"status":"ready","usable":94,"total":94}` khi đủ dữ liệu **po
 |---|---|
 | 422 | Nhập một từ hoặc câu có nội dung, tối đa 500 ký tự. |
 | 404 `not_found` | Thử một ví dụ có sẵn; kiểm tra dấu tiếng Việt và dấu hỏi. |
-| 404 `missing_parts` | `words` là các từ trước khi rút gọn, `gloss` là thứ tự dự kiến, `missing` là các cụm thiếu. Ví dụ `viết bằng bút chì` thiếu nguyên `bút chì`. Không có pose một phần. |
+| 404 `missing_parts` | `words` là các từ trước khi rút gọn, `gloss` là thứ tự dự kiến, `missing` là các cụm chưa có mẫu phù hợp. `viết bằng bút chì` thiếu nguyên `bút chì`. `Bạn đi bằng xe đạp không?` thiếu `bằng` vì mẫu so sánh không phù hợp. Không có pose một phần. |
 | 422 `too_long` | Chia nhỏ câu ghép (tối đa 12 đoạn, 1.800 khung kể cả chuyển tiếp). |
 | 409 `blocked` hoặc `ambiguous` | Mẫu cần đối chiếu nghĩa hoặc có nhiều cách ký. Không thay bằng cách ghép khác. |
 | 503 `unavailable` | Kiểm tra `docker compose ps` và `/api/health`. Nếu báo thiếu hoặc hỏng dữ liệu, chạy các lệnh phục hồi dưới đây. |
@@ -144,7 +144,9 @@ Khi nạp danh mục, nếu MP4 đóng góp thiếu hoặc sai mã kiểm tra, A
 
 `X-VSL-Playback: compose` hoặc chỉ định `region` khi dịch sẽ bật tra cặp từ điển (`kind: dictionary`) và ghép (`kind: composed`). Miền Bắc ưu tiên bản duyệt và ViSign. Với Trung/Nam, API tìm nguyên mục QIPEDC trước, sau đó có thể thay từng ký hiệu trong chuỗi ViSign theo thứ tự đã có. Trong QIPEDC ưu tiên mã thuộc vùng đã chọn, sau đó đến mã không ghi vùng. Ví dụ trên trả `W01122T` trước `W01122` khi tra, và phát `W01122N` khi dịch nếu có cặp hợp lệ. `/api/dictionary` với tiêu đề `compose` trả `paired` theo mã. Gửi thêm `X-VSL-Entry: W01122` khi dịch `đặc biệt` để chọn bản không ghi vùng. Mã phải thuộc mục và phạm vi vùng đang tra.
 
-`parts` và `labels` theo thứ tự phát; xem nguồn và vùng thực của từng phần, kể cả mẫu ViSign dự phòng từ Thái Nguyên. `rule` ghi phép chuyển chính: `negative` (phủ định cuối), `object` (bổ ngữ trước động từ), `number` (số đếm), `question` (từ hỏi), `reduced` (rút gọn) hoặc `literal` (không đổi trật tự). Câu ghép mới giữ thời lượng từng mẫu, căn vai ở 30 fps và thêm bốn khung chuyển tiếp mỗi chỗ nối.
+`parts` và `labels` theo thứ tự phát; xem nguồn và vùng thực của từng phần, kể cả mẫu ViSign dự phòng từ Thái Nguyên. `rule` ghi phép chuyển chính: `negative` (phủ định cuối), `object` (bổ ngữ trước động từ), `number` (số đếm), `question` (từ hỏi), `reduced` (rút gọn), `literal` (giữ thứ tự tiếng Việt) hoặc `corpus` (giữ thứ tự ký hiệu của câu mẫu ViSign khi thay mẫu theo vùng). Ví dụ `Ai nói thế?` ở miền Trung trả `NÓI → AI` với `rule: "corpus"`.
+
+Nếu `kind: "composed"` chỉ có một phần và có cặp đã xác minh, API trả nguyên pose cùng `video_id` của bản quay đó. Thử `đặc biệt!` hoặc `Chạy!` ở miền Trung. Với nhiều phần, API chỉ trả pose ghép, giữ thời lượng từng mẫu, căn vai ở 30 fps và thêm bốn khung chuyển tiếp mỗi chỗ nối.
 
 ### Nhận một từ hoặc cả câu từ camera và video
 

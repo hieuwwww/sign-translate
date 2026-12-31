@@ -14,9 +14,9 @@ Nguồn đối chiếu: [luận án Nguyễn Thị Bích Điệp (2023)](../../V
 
 Kiểm bằng `test_table_1_1_and_unseen_contexts_on_local_model` trong [test_reductions.py](../../tests/test_reductions.py). Giữ từ nếu không nhận diện được quan hệ. Không áp dụng một danh sách từ cấm cho mọi câu.
 
-- [x] **Công cụ** (`_instrument`, `_predicate`): `viết bằng bút chì` → `viết bút chì`. VnCoreNLP: `viết/V/root · bằng/E/mnr · bút_chì/N/pob`. Giữ công cụ sau động từ; không đảo như tân ngữ. `Tôi đi bằng xe đạp` → `Tôi đi xe đạp`. Giữ `bằng` trong `Tôi ăn nhiều bằng Anh`.
+- [x] **Công cụ** (`_instrument`, `_predicate`): `viết bằng bút chì` → `viết bút chì`. VnCoreNLP: `viết/V/root · bằng/E/mnr · bút_chì/N/pob`. Giữ công cụ sau động từ; không đảo như tân ngữ. `Tôi đi bằng xe đạp` → `Tôi đi xe đạp`. Quan hệ `mnr → pob` cũng gặp trong so sánh. Chỉ lược khi động từ và cả cụm phương tiện thuộc một nhóm tương thích đã khai báo. Giữ `bằng` trong `Tôi ăn nhiều bằng Anh`, `Tôi không chạy bằng em trai`, `Tôi không bơi bằng thầy giáo` và `Tôi làm bàn bằng gỗ`.
 - [x] **Hai hoạt động làm chủ đề + sở hữu** (`_links`): `Ăn và mặc là nhu cầu của mọi người` → `Ăn mặc là nhu cầu mọi người`. Giữ `là`, `mọi người`.
-- [x] **Đồng chủ ngữ** (`_coordinated`, `_links`): `Tôi và anh đi học` → `Tôi anh đi học`. Cũng thử `Tôi mua bút và sách`. Không tự bỏ `và` giữa hai động từ tự do.
+- [x] **Đồng chủ ngữ** (`_coordinated`, `_links`, `_linked_clause`): `Tôi và anh đi học` → `Tôi anh đi học`. Cũng thử `Tôi mua bút và sách`. Khi kết hợp với công cụ và thời gian: `Hôm qua, tôi và bạn đi bằng xe đạp` → `Hôm qua tôi bạn đi xe đạp`. Không tự bỏ `và` giữa hai động từ tự do.
 - [x] **Lựa chọn có lặp động từ** (`_links`): `Anh ăn cháo hay ăn cơm?` → `Anh ăn cháo ăn cơm`. Giữ `hay` chỉ thói quen.
 - [x] **Nhượng bộ** (`_concession`): `Mặc dầu trời mưa, tôi vẫn đi học` → `trời mưa tôi đi học`. Kiểm vị trí dấu phẩy, hai chủ ngữ và quan hệ `vẫn` với động từ thứ hai. Không xóa `vẫn` đứng riêng.
 - [x] **Làm hộ** (`_links`): `Lấy hộ chị quyển sách` → `Lấy chị quyển sách`. Cần người nhận và cụm vật có danh từ chỉ loại. Không áp dụng cho `hộ gia đình`.
@@ -24,6 +24,8 @@ Kiểm bằng `test_table_1_1_and_unseen_contexts_on_local_model` trong [test_re
 - [x] **Sở hữu** (`_links`, `_noun`): `Áo của anh màu xanh` → `Áo anh màu xanh`. Không xóa chủ sở hữu.
 
 `test_no_partial_word` và `test_missing_response_keeps_the_gloss_separate_from_playback` kiểm độc lập khâu ghép. Với `viết bằng bút chì`, biên từ trước rút gọn là `viết · bằng · bút chì`, thứ tự tiếng sau rút gọn là `0, 2, 3`. Nếu chỉ có `bút` hoặc `chì`, trả `missing: ["bút chì"]` và hiện `viết bút chì`; không phát một phần. Danh mục QIPEDC ghim có `gọt bút chì` và `gọt bút chì (cái)`, không có `bút chì` độc lập.[2] Đã tìm thấy [mục Hải Phòng](https://ngonngukyhieu.org/but-chi-1126/) dẫn VSDIC; chưa nhập vì chưa xác minh quyền trích và chất lượng mẫu.[15]
+
+**Chọn nghĩa khi ghép:** QIPEDC mô tả `W00194` là “Không hơn, không kém.”[2] Khi ghép câu mới, chỉ chọn mã này khi có dấu hiệu so sánh. `Bạn đi bằng xe đạp không?` chưa có luật rút gọn tương ứng: giữ câu chữ, báo thiếu `bằng` thay vì phát ký hiệu so sánh. Với dấu `!`, vẫn giữ trật tự tiếng Việt và biên từ sau trạng ngữ thời gian hợp lệ: `Hôm qua, tôi đi học!` phát `HÔM QUA → TÔI → ĐI HỌC`.
 
 ### Bảng 3.3, tr. 47 / 57; tình thái, tr. 8–10 / 18–20 [21]
 

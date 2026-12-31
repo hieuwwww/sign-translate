@@ -106,8 +106,12 @@
             } @else if (meta.kind === 'dictionary') {
               <span>QIPEDC · {{ meta.entry }} · {{ regionTitle(meta.region) }}</span>
             } @else if (meta.kind === 'composed') {
-              <span>{{ meta.rule && meta.rule !== 'literal' ? 'Bản ghép thử · Chưa duyệt nghĩa' : 'Xem từng từ · Theo thứ tự tiếng Việt' }}</span>
-              <span>{{ sources() }}{{ !meta.signer ? ' · Có thể khác người ký' : '' }}</span>
+              @if (meta.rule === 'corpus') {
+                <span>Theo thứ tự ký hiệu của câu mẫu ViSign</span>
+              } @else if (meta.labels.length > 1) {
+                <span>{{ meta.rule && meta.rule !== 'literal' ? 'Bản ghép thử · Chưa duyệt nghĩa' : 'Xem từng từ · Theo thứ tự tiếng Việt' }}</span>
+              }
+              <span>{{ sources() }}{{ !meta.signer && meta.labels.length > 1 ? ' · Có thể khác người ký' : '' }}</span>
             } @else {
               <span>ViSign · {{ meta.signer }} · {{ meta.region }} · Bản xem thử{{ meta.coverage?.face === 0 ? ' · Thiếu nét mặt' : '' }}</span>
             }

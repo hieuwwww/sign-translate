@@ -14,7 +14,7 @@ interface Metadata {
   kind: 'sentence' | 'label' | 'continuous' | 'dictionary' | 'composed';
   entry?: string;
   region?: string | null;
-  rule?: 'negative' | 'object' | 'number' | 'question' | 'reduced' | 'literal';
+  rule?: 'negative' | 'object' | 'number' | 'question' | 'reduced' | 'literal' | 'corpus';
   parts?: {source: string; label: string; id?: string; signer?: string; region: string | null}[];
   video_id?: string;
   coverage?: {face: number};

@@ -29,6 +29,18 @@ _DATED_NOUNS = {'vé', 'lịch', 'báo', 'tin', 'tin tức', 'bản tin', 'kế 
                 'bữa', 'lớp', 'lớp học', 'thông báo'}
 _ROLES = {'lớp trưởng', 'đội trưởng', 'trưởng nhóm', 'giáo viên', 'học sinh', 'bác sĩ'}
 _QUESTION_TIMES = {'giờ', 'lúc', 'khi', 'buổi', 'hôm', 'ngày', 'tuần', 'tháng', 'năm'}
+# E/mnr → N/pob also describes comparisons and materials. Require a compatible
+# action and a complete means, independently of the parser's word boundaries.
+_MEANS = (
+    ({'đi', 'đến', 'về', 'tới', 'di chuyển', 'du lịch'},
+     {'xe', 'xe đạp', 'xe máy', 'xe buýt', 'ô tô', 'ôtô', 'tàu', 'tàu hỏa', 'tàu hoả', 'thuyền', 'máy bay'}),
+    ({'viết', 'vẽ', 'ghi', 'tô', 'ký', 'kí'}, {'bút', 'bút chì', 'bút bi', 'bút máy', 'bút mực', 'phấn', 'cọ', 'tay'}),
+    ({'học', 'viết', 'vẽ', 'làm việc', 'gõ'}, {'máy tính', 'máy tính bảng', 'điện thoại', 'bàn phím'}),
+    ({'cắt', 'gọt', 'thái'}, {'dao', 'kéo'}),
+    ({'ăn', 'gắp'}, {'đũa', 'thìa', 'muỗng', 'dĩa', 'nĩa', 'tay'}),
+    ({'trả', 'mua', 'thanh toán'}, {'tiền', 'tiền mặt', 'thẻ', 'thẻ tín dụng'}),
+    ({'nói', 'kể', 'truyền', 'lan truyền'}, {'miệng', 'lời nói'}),
+)
 
 
 @dataclass(frozen=True)
@@ -39,6 +51,7 @@ class Conversion:
     numbers: dict[int, str]
     syllables: list[str]  # exact input to sign lookup, including any unrecognized punctuation
     words: list[str]  # original lexical units, before any reduction or movement
+    comparisons: frozenset[int] = frozenset()  # offsets that can take the equality sign
 
 
 @dataclass(frozen=True)
@@ -205,18 +218,34 @@ def _coordinated(span: list[_Word]) -> bool:
             or (left.rel == 'sub' and link.rel == right.rel == 'nmod' and right.head == left.index)))
 
 
+def _comparison(left: _Word, link: _Word, right: _Word, root: _Word) -> bool:
+    """Positive evidence for equality, not merely a failed instrument rule."""
+    if (link == root and link.pos in {'A', 'E'}) or (link.pos == 'E' and left.pos == right.pos == 'M'):
+        return True
+    if link.pos != 'E' or right.head != link.index or right.rel != 'pob':
+        return False
+    if link.rel == 'amod' and root.pos == 'A':
+        return True
+    # Relative ability compared to a person. Do not guess for other N/pob
+    # complements: they can also be media, materials or unknown instruments.
+    titles = {'anh', 'chị', 'em', 'ông', 'bà', 'bố', 'mẹ', 'cha', 'bạn', 'thầy', 'cô'}
+    return (link.rel == 'mnr' and link.head == root.index and root.pos == 'V' and
+            (right.key in _ROLES or right.key.split()[0] in titles or right.key in {'tôi', 'họ', 'chúng tôi'}))
+
+
 def _instrument(span: list[_Word], root: _Word, before: list[_Word]) -> list[_Word] | None:
     """An instrument is not the direct object (1.1). Keep it after the verb."""
     link, *tools = span
-    if (root.key == 'có' or link.pos != 'E' or link.rel != 'mnr' or not tools or tools[0].pos != 'N'
+    if (link.pos != 'E' or link.rel != 'mnr' or not tools or tools[0].pos != 'N'
             or tools[0].rel != 'pob' or tools[0].head != link.index
-            or tools[0].key in {'anh', 'chị', 'em', 'bạn', 'ông', 'bà', 'bố', 'mẹ', 'cha', 'người', 'tiếng'}
             or not (link.head == root.index or any(w.index == link.head and w.head == root.index
                                                     and w.rel in {'dob', 'vmod'} for w in before))):
         return None
+    means = {tool for actions, group in _MEANS if root.key in actions for tool in group}
     if _coordinated(tools):
-        return [tools[0], tools[2]]
-    if all(w.rel == 'nmod' and w.head == tools[0].index and w.pos in {'N', 'A'} for w in tools[1:]):
+        return [tools[0], tools[2]] if {tools[0].key, tools[2].key} <= means else None
+    if (' '.join(w.key for w in tools) in means and
+            all(w.rel == 'nmod' and w.head == tools[0].index and w.pos in {'N', 'A'} for w in tools[1:])):
         return tools
     return None
 
@@ -258,6 +287,20 @@ def _links(words: list[_Word], root: _Word, question: bool) -> list[_Word] | Non
                 and left.head == root.index and left.pos == 'N' and left.key not in {'anh', 'chị', 'em', 'bạn'}):
             return words[:i] + words[i+1:]
     return None
+
+
+def _linked_clause(words: list[_Word], root: _Word, question: bool) -> list[_Word] | None:
+    shortened = _links(words, root, question)
+    if not shortened or question or root.pos != 'V':
+        return shortened
+    # A terminal instrument can coexist with an independent link. Reuse the
+    # original dependency indices even after dropping “và” or a time phrase.
+    start = shortened.index(root) + 1
+    for i in range(start, len(shortened)):
+        if shortened[i].key == 'bằng':
+            tools = _instrument(shortened[i:], root, shortened[start:i])
+            return shortened[:i] + tools if tools else shortened
+    return shortened
 
 
 def _predicate(words: list[_Word], root: _Word, question: bool) -> tuple[str, list[_Word]] | None:
@@ -463,7 +506,17 @@ def _timed_clause(words: list[_Word], root: _Word, when: range, syllables: list[
                   ending: str, analyze: Analyze) -> tuple[str, list[_Word]] | None:
     clause = [w for w in words if w.start >= when.stop or w.start + len(w.text.split()) <= when.start]
     aligned = any(w.start == when.start for w in words)
-    if aligned and root in clause and (shortened := _links(clause, root, ending == '?')):
+    # A leading time can steal the subject's conjunction. Confirm coordination
+    # on a second tree, with identical words, verb and source offsets.
+    if (aligned and not when.start and len(clause) >= 4 and clause[0].rel == 'sub'
+            and clause[1].key == 'và' and clause[1].rel == 'coord' and words[clause[1].head-1].start in when):
+        offsets = list(range(when.stop, len(syllables)))
+        retry = _parse(' '.join(syllables[when.stop:]), ending, analyze, offsets)
+        if ([(w.start, w.text) for w in retry] == [(w.start, w.text) for w in clause]
+                and _coordinated(retry[:3]) and retry[0].rel == 'sub' and retry[3].rel == 'root'
+                and retry[3].start == root.start and retry[3].pos == root.pos == 'V'):
+            clause, root = retry, retry[3]
+    if aligned and root in clause and (shortened := _linked_clause(clause, root, ending == '?')):
         return 'reduced', shortened
     if (aligned and root in clause and root.pos == 'V' and
             any(w.head == root.index and (w.rel == 'sub' or (w.key == 'bằng' and w.rel == 'mnr')) for w in clause)):
@@ -533,9 +586,11 @@ def convert(text: str, analyze: Analyze | None) -> Conversion:
     if not root:
         return original
     units = [w.text for w in words]
+    comparisons = frozenset(w.start for i, w in enumerate(words[1:-1], 1)
+                            if w.key == 'bằng' and _comparison(words[i-1], w, words[i+1], root))
     if not comma:
-        original = replace(original, words=units)
-    if ending == '!':
+        original = replace(original, words=units, comparisons=comparisons)
+    if ending == '!' and (not comma or concession):
         return original
     question = ending == '?'
     when, numbers = range(0), {}
@@ -556,10 +611,12 @@ def convert(text: str, analyze: Analyze | None) -> Conversion:
         if when == range(len(syllables)) and not question:
             return Conversion('literal', plain, offsets, numbers, syllables, units)
         if comma:
-            original = Conversion('literal', plain, offsets, {}, syllables, units)
+            original = Conversion('literal', plain, offsets, {}, syllables, units, comparisons)
+            if ending == '!':
+                return original  # keep the validated time boundary, not a declarative rewrite
         if when:
             match = _timed_clause(words, root, when, syllables, ending, analyze)
-        elif shortened := _links(words, root, question):
+        elif shortened := _linked_clause(words, root, question):
             match = 'reduced', shortened
         elif root.pos == 'V' and root.key != 'là':
             if (not question and words[-1].pos == 'T' and words[-1].key in {'nhé', 'ạ', 'nhỉ'}
@@ -583,5 +640,5 @@ def convert(text: str, analyze: Analyze | None) -> Conversion:
         if w.head > w.index or (root.key == 'học' and previous == 'lớp' and w.head == w.index-1):
             numbers[w.start] = DIGITS[w.key]
     if order == offsets:
-        return Conversion('literal', plain, offsets, numbers, syllables, units)
-    return Conversion(rule, ' '.join(syllables[i] for i in order), order, numbers, syllables, units)
+        return Conversion('literal', plain, offsets, numbers, syllables, units, comparisons)
+    return Conversion(rule, ' '.join(syllables[i] for i in order), order, numbers, syllables, units, comparisons)

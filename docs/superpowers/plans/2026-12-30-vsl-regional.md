@@ -47,4 +47,4 @@
 - [x] RED `node tests/regional.cjs` → fail to find selector. Assert switch during translation, labels, pose playback, missing media.
 - [x] GREEN implement control, run browser test, play all three MP4 samples in Cả câu. Verify `unittest discover -s tests`, existing browser flows and API. Check thesis tables against rendered pages and report gaps explicitly.
 - [x] Run GitNexus detect_changes before local commit.
-- [ ] Review the branch independently and verify the outcome.
+- [x] Review the branch independently and verify the outcome. Five findings reproduced and fixed; 203 Python tests passed. Chromium verified regional playback and the ViSign order caption. No gloss changes across 10,000 corpus lines versus `498bba9`.

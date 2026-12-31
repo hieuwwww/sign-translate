@@ -37,6 +37,16 @@ class PairedAPI(PairCase):
     def post(self, client, text):
         return client.post('/api/translate', json={'text': text}, headers={'X-VSL-Playback': 'paired'})
 
+    def test_punctuated_visign_fallback_keeps_the_original_video(self):
+        with patch('vsl.qipedc.load', return_value={}):
+            client = self.client()
+        expected = self.post(client, 'bác sĩ')
+        result = client.post('/api/translate', json={'text': 'bác sĩ!', 'region': 'N'})
+        self.assertEqual(result.content, self.raw)
+        meta = json.loads(result.headers['X-VSL-Metadata'])
+        self.assertEqual(meta.get('video_id'), json.loads(expected.headers['X-VSL-Metadata'])['video_id'])
+        self.assertEqual(meta['parts'][0]['region'], 'Thái Nguyên')
+
     def test_raw_pair(self):
         client = self.client()
         result = self.post(client, 'bác sĩ')

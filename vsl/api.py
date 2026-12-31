@@ -129,22 +129,45 @@ def dictionary_clips(root: Path, entries: dict) -> dict[str, Clip]:
     return clips
 
 
-def compose_response(root: Path, text: str, entries: dict, media: dict, index: dict,
+def compose_response(root: Path, text: str, entries: dict, media: dict, index: dict, singles: dict,
                      analyze: vncorenlp.Analyze | None = None, *, region: str = 'B') -> Response:
     result = compose.resolve(text, entries, media, index, analyze, region=region)
     if result['missing']:
         missing = list(dict.fromkeys(result['missing']))
         return error(404, 'missing_parts', f"Chưa có mẫu để ghép: {', '.join(missing)}.",
                      missing=missing, words=result['words'], gloss=result['gloss'])
-    return render_parts(root, result['parts'], media, index, result['rule'])
+    return render_parts(root, result['parts'], media, index, singles, result['rule'])
 
 
-def render_parts(root: Path, parts: list[dict], media: dict, index: dict, rule: str) -> Response:
+def render_parts(root: Path, parts: list[dict], media: dict, index: dict, singles: dict, rule: str) -> Response:
     too_long = 'Câu quá dài. Hãy chia thành các câu ngắn hơn.'
     if len(parts) > compose.MAX_PARTS:
         return error(422, 'too_long', too_long)
+    signers = {p['signer'] for p in parts}
+    same = len(signers) == 1 and None not in signers
+    sources = {p['source'] for p in parts}
+    credit = [video.VISIGN_CREDIT] if 'ViSign' in sources else []
+    if 'QIPEDC' in sources:
+        credit.append('Từ điển QIPEDC · ' + qipedc.DICTIONARY)
+    metadata = dict(kind='composed', status='preview', signer=parts[0]['signer'] if same else '',
+                    labels=[p['label'] for p in parts], parts=parts, rule=rule, attribution=' '.join(credit))
     items, frames = [], 0
     try:
+        if len(parts) == 1:
+            # A reduction, region change or punctuation variant can still
+            # resolve to exactly one original recording, with its own clock.
+            part = parts[0]
+            clip = media[part['id']] if 'id' in part else singles.get((part['signer'], part['key']))
+            if clip:
+                if clip.quality['frames'] > pose.MAX_COMPOSE_FRAMES:
+                    return error(422, 'too_long', too_long)
+                return clip.respond(metadata)
+            key = part['signer'], part['key']  # legacy ViSign without a verified MP4
+            payload = lexicon.checked_bytes(lexicon._path(root, *key), index[key])
+            item = pose.decode(payload)
+            if len(item.body) > pose.MAX_COMPOSE_FRAMES:
+                return error(422, 'too_long', too_long)
+            return pose_response(payload, dict(metadata, frames=len(item.body), fps=float(item.body.fps)))
         for part in parts:
             if part['source'] == 'QIPEDC':
                 clip = media[part['id']]
@@ -158,29 +181,12 @@ def render_parts(root: Path, parts: list[dict], media: dict, index: dict, rule: 
             if frames > pose.MAX_COMPOSE_FRAMES:
                 return error(422, 'too_long', too_long)
             items.append(item)
-        if len(items) == 1:
-            # A punctuation variant of an isolated word is still a whole word.
-            if 'id' in parts[0]:
-                clip = media[parts[0]['id']]
-                payload = lexicon.checked_bytes(clip.binary, clip.pose_digest)
-            else:
-                payload = lexicon.checked_bytes(lexicon._path(root, *key), index[key])
-            fps = float(items[0].body.fps)
-        else:
-            payload, frames, fps = pose.compose(items)
+        payload, frames, fps = pose.compose(items)
     except OverflowError:
         return error(422, 'too_long', too_long)
     except (KeyError, OSError, ValueError, IndexError, ArithmeticError, struct.error):
         return error(503, 'unavailable', 'Không thể ghép đủ các ký hiệu. Hãy kiểm tra lại dữ liệu.')
-    signers = {p['signer'] for p in parts}
-    same = len(signers) == 1 and None not in signers
-    sources = {p['source'] for p in parts}
-    credit = [video.VISIGN_CREDIT] if 'ViSign' in sources else []
-    if 'QIPEDC' in sources:
-        credit.append('Từ điển QIPEDC · ' + qipedc.DICTIONARY)
-    return pose_response(payload, dict(kind='composed', status='preview', frames=frames, fps=fps,
-                                       signer=parts[0]['signer'] if same else '', labels=[p['label'] for p in parts],
-                                       parts=parts, rule=rule, attribution=' '.join(credit)))
+    return pose_response(payload, dict(metadata, frames=frames, fps=fps))
 
 
 def _regional_view(entries: dict, region: str) -> dict:
@@ -347,10 +353,11 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
                 return error(404, 'not_found', 'Chưa có pose cho mục từ này.')
             if status == 'not_found':
                 with workers:
-                    return compose_response(root, body.text, view, media, index, analyze, region=body.region)
+                    return compose_response(root, body.text, view, media, index, singles, analyze, region=body.region)
             if parts := compose.regional_sequence(match, view, media, body.region):
                 with workers:
-                    return render_parts(root, parts, media, index, 'literal')
+                    rule = 'corpus' if match['kind'] == 'sentence' else 'literal'
+                    return render_parts(root, parts, media, index, singles, rule)
         if status == 'not_found':
             return error(404, status, 'Chưa có mẫu cho nội dung này. Hãy thử một câu mẫu hoặc một từ.')
         signer = match['signer']

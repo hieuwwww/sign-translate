@@ -99,7 +99,11 @@ def resolve(text: str, entries: dict, media: dict, index: dict, analyze: Analyze
             # dictionary sign (e.g. “chín” = ripe). Keep full phrases intact.
             key = conversion.numbers.get(start, catalog.key(word)) if end == start + 1 else catalog.key(word)
             choices = signs.get(key)
-            entry = variant(word, [e for e in entries.get(key, []) if phrase(e)], media, region)
+            # W00194 means “không hơn, không kém”. A literal fallback (or
+            # rejected reordering) is not proof of that sense of “bằng”.
+            group = [e for e in entries.get(key, []) if phrase(e) and
+                     (e['id'] != 'W00194' or n == 1 or start in conversion.comparisons)]
+            entry = variant(word, group, media, region)
             if choices and (region == 'B' or not entry):
                 part = dict(choices=choices, label=key.upper(), source='ViSign', region=catalog.REGION)
             elif entry:

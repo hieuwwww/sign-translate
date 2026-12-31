@@ -74,8 +74,39 @@ class RegionalPlayback(PairCase):
             r = client.post('/api/translate', json={'text': 'Bạn chạy', 'region': 'N'},
                             headers={'X-VSL-Playback': 'compose'})
             self.assertEqual(r.status_code, 200, r.content[:100])
-            parts = json.loads(r.headers['X-VSL-Metadata'])['parts']
+            meta = json.loads(r.headers['X-VSL-Metadata'])
+            self.assertEqual(meta['rule'], 'corpus')
+            parts = meta['parts']
             self.assertEqual([(p['label'], p['region']) for p in parts], [('BẠN', 'N'), ('CHẠY', 'Thái Nguyên')])
+
+    def test_punctuation_and_one_sign_corpus_substitution_keep_the_verified_pair(self):
+        rows = sentences()
+        rows[149] = 'Chạy !'
+        catalog = qipedc._index([('W01122T', 'đặc biệt', '', 'Tính từ', 0),
+                                 ('W00501', 'chạy', '', 'Động từ', 0)], all_regions=True)
+        self.enterContext(patch.object(qipedc, 'load', return_value=catalog))
+        self.enterContext(patch.object(assets, 'sentences', return_value=rows))
+        with patch.object(qmedia, '_download', side_effect=lambda url, path: shutil.copyfile(self.clip, path)):
+            qmedia.prepare(self.root, 'local', ['W01122T', 'W00501'])
+        client = self.enterContext(TestClient(api.create_app(self.root)))
+
+        def translate(text):
+            r = client.post('/api/translate', json={'text': text, 'region': 'T'})
+            self.assertEqual(r.status_code, 200, r.content[:100])
+            return r.content, json.loads(r.headers['X-VSL-Metadata'])
+
+        for text, code in [('đặc biệt!', 'W01122T'), ('Chạy!', 'W00501')]:
+            with self.subTest(text=text):
+                payload, meta = translate(text)
+                self.assertEqual(meta['parts'][0]['id'], code)
+                self.assertEqual(payload, (self.root / qmedia.MEDIA / f'{code}.pose').read_bytes())
+                self.assertIn('video_id', meta)
+                self.assertEqual(meta['frames'], len(pose.decode(payload).body))
+                mp4 = client.get(f"/api/videos/{meta['video_id']}.mp4")
+                self.assertEqual(mp4.content, (self.root / qmedia.MEDIA / f'{code}.mp4').read_bytes())
+        self.assertNotIn('video_id', translate('chạy đặc biệt')[1])
+        (self.root / qmedia.MEDIA / 'W01122T.pose').write_bytes(b'changed')
+        self.assertEqual(client.post('/api/translate', json={'text': 'đặc biệt!', 'region': 'T'}).status_code, 503)
 
     def test_sentence_variants_cannot_become_phrase_fragments(self):
         for region in 'TN':
