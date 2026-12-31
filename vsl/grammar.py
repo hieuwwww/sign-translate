@@ -1,4 +1,4 @@
-"""Conservative dependency equivalents of Điệp tables 3.3–3.8 and 3.13."""
+"""Conservative dependency equivalents of Điệp tables 1.1, 3.3–3.8 and 3.13."""
 
 import re
 import unicodedata
@@ -38,6 +38,7 @@ class Conversion:
     order: list[int]  # zero-based syllable offsets in the source, not dictionary or parser indices
     numbers: dict[int, str]
     syllables: list[str]  # exact input to sign lookup, including any unrecognized punctuation
+    words: list[str]  # original lexical units, before any reduction or movement
 
 
 @dataclass(frozen=True)
@@ -195,6 +196,70 @@ def _patterns(words: list[_Word], root: _Word, question: bool) -> tuple[str, lis
     return None
 
 
+def _coordinated(span: list[_Word]) -> bool:
+    if len(span) != 3:
+        return False
+    left, link, right = span
+    return (left.pos in NOUNS and right.pos in NOUNS and link.key == 'và' and link.pos == 'Cc'
+            and link.head == left.index and ((link.rel == 'coord' and right.rel == 'conj' and right.head == link.index)
+            or (left.rel == 'sub' and link.rel == right.rel == 'nmod' and right.head == left.index)))
+
+
+def _instrument(span: list[_Word], root: _Word, before: list[_Word]) -> list[_Word] | None:
+    """An instrument is not the direct object (1.1). Keep it after the verb."""
+    link, *tools = span
+    if (root.key == 'có' or link.pos != 'E' or link.rel != 'mnr' or not tools or tools[0].pos != 'N'
+            or tools[0].rel != 'pob' or tools[0].head != link.index
+            or tools[0].key in {'anh', 'chị', 'em', 'bạn', 'ông', 'bà', 'bố', 'mẹ', 'cha', 'người', 'tiếng'}
+            or not (link.head == root.index or any(w.index == link.head and w.head == root.index
+                                                    and w.rel in {'dob', 'vmod'} for w in before))):
+        return None
+    if _coordinated(tools):
+        return [tools[0], tools[2]]
+    if all(w.rel == 'nmod' and w.head == tools[0].index and w.pos in {'N', 'A'} for w in tools[1:]):
+        return tools
+    return None
+
+
+def _links(words: list[_Word], root: _Word, question: bool) -> list[_Word] | None:
+    """Table 1.1: shorten only the attested relation, not every occurrence of a spelling."""
+    if any(w.key in NEGATIONS | WH for w in words):
+        return None
+    for i, link in enumerate(words[1:-1], 1):
+        left, right = words[i-1], words[i+1]
+        if question:
+            # Alternative question with repeated predicate, not habitual “hay” or bare A-or-B.
+            if (link.key == 'hay' and link.pos in {'C', 'Cc'} and link.rel == 'coord' and link.head == root.index
+                    and right.key == root.key and right.pos == root.pos == 'V' and right.rel == 'conj'
+                    and right.head == link.index and left.rel == 'dob' and left.head == root.index
+                    and any(w.rel == 'dob' and w.head == right.index for w in words[i+2:])):
+                return words[:i] + words[i+1:]
+            continue
+        if link.key == 'và' and _coordinated(words[i-1:i+2]) and left.rel in {'sub', 'dob'} and left.head == root.index:
+            return words[:i] + words[i+1:]
+        if link.key == 'của' and link.pos == 'E' and link.rel == 'nmod':
+            if (root.pos in NOUNS and link.head == root.index and right.pos in NOUNS and right.rel == 'pob'
+                    and right.head == link.index and len(words) > i+2):
+                return words[:i] + words[i+1:]
+            # Coordinated activities used as a nominal subject of “là … của …”.
+            if (i == 5 and root == words[0] and root.pos == 'V' and words[1].key == 'và'
+                    and words[1].rel == 'coord' and words[1].head == root.index and words[2].rel == 'conj'
+                    and words[2].head == words[1].index and words[2].pos == 'V' and words[3].key == 'là'
+                    and left.pos == 'N' and link.head == left.index and _noun(words[i+1:], link.index, 'pob')):
+                return [root, *words[2:i], *words[i+1:]]
+        recipient = right.pos == 'P' or right.key in {'anh', 'chị', 'em', 'ông', 'bà', 'bạn', 'mẹ', 'bố'}
+        if not recipient or right.head != link.index or root.pos != 'V' or link.head != root.index:
+            continue
+        # VnCoreNLP tags benefactive “hộ” as N. Require a separate classified object.
+        if (link.key == 'hộ' and left == root and link.rel in {'dob', 'vmod'} and right.rel == 'nmod'
+                and len(words) > i+3 and words[i+2].pos == 'Nc' and words[i+3].head == words[i+2].index):
+            return words[:i] + words[i+1:]
+        if (link.key == 'giúp' and link.rel == 'vmod' and right.rel == 'dob' and left.rel == 'dob'
+                and left.head == root.index and left.pos == 'N' and left.key not in {'anh', 'chị', 'em', 'bạn'}):
+            return words[:i] + words[i+1:]
+    return None
+
+
 def _predicate(words: list[_Word], root: _Word, question: bool) -> tuple[str, list[_Word]] | None:
     pivot = words.index(root)  # dependency indices still include the time phrase
     left, right = words[:pivot], words[pivot+1:]
@@ -234,8 +299,15 @@ def _predicate(words: list[_Word], root: _Word, question: bool) -> tuple[str, li
         elif not (left == asked or wh in right and wh == right[-1] and wh.key in {'ai', 'gì', 'nào'}):
             return None
 
+    tools = []
+    link = next((i for i, w in enumerate(right) if w.key == 'bằng'), None)
+    if link is not None and not question:
+        tools = _instrument(right[link:], root, right[:link])
+        if not tools:
+            return None
+        right = right[:link]
     subject = _noun(left, root.index, 'sub') if left else []
-    if subject is None or (not subject and not negatives):
+    if subject is None or (not subject and not negatives and not tools):
         return None
     verbs = [root]
     if (len(right) == 1 and right[0].pos == 'V'
@@ -244,7 +316,7 @@ def _predicate(words: list[_Word], root: _Word, question: bool) -> tuple[str, li
         verbs.append(right.pop())
     if (root.key in {'ở', 'đi', 'đến', 'về'} and not asked and not negatives and len(right) == 1
             and right[0].rel == 'loc' and right[0].head == root.index and right[0].pos in {'N', 'Np'}):
-        return 'reduced', [*subject, root, *right]
+        return 'reduced', [*subject, root, *right, *tools]
     # In “biết bạn vui”, the parser can attach a second predicate as a
     # modifier of “bạn”. A count or classifier-led object is less ambiguous.
     if (root.key in {'biết', 'nghĩ', 'thấy', 'nghe', 'nói'} and right
@@ -268,7 +340,7 @@ def _predicate(words: list[_Word], root: _Word, question: bool) -> tuple[str, li
     if (root.key == 'học' and not negatives and obj and obj[0].key in {'lớp', 'môn'}
             and (not asked or asked[0].key in {'mấy', 'bao nhiêu'})
             and (len(obj) == 1 and asked or len(obj) == 2 and obj[1].pos == 'M')):
-        return 'question' if asked else 'number', [*subject, root, *obj, *asked]
+        return 'question' if asked else 'number', [*subject, root, *obj, *tools, *asked]
     # 3.7 drops “quả” in “mấy quả táo”. Nc alone can also denote a unit like “ly”.
     if (asked and asked[0].key in {'mấy', 'bao nhiêu'} and len(obj) >= 2
             and obj[0].pos == 'Nc' and obj[0].key in {'quả', 'cái', 'con', 'quyển'}):
@@ -277,7 +349,7 @@ def _predicate(words: list[_Word], root: _Word, question: bool) -> tuple[str, li
         asked = right  # keep “cái gì”, “cái nào” and other choices together
     body = [w for w in subject + obj if w not in asked]
     rule = 'negative' if negatives else 'question' if asked else 'object' if obj else 'reduced'
-    return rule, [*body, *verbs, *negatives, *asked]
+    return rule, [*body, *verbs, *tools, *negatives, *asked]
 
 
 def _parse(plain: str, ending: str, analyze: Analyze, offsets: list[int]) -> list[_Word]:
@@ -318,6 +390,9 @@ def _time_attachment(w: _Word, words: list[_Word], root: _Word) -> bool:
         return parent.pos == 'V' or parent.rel in {'root', 'sub', 'dob'}
     if w.rel == 'loc':
         return w.key == 'vào' and parent == root
+    if parent.rel == 'pob' and w.rel == 'nmod':
+        link = words[parent.head-1]
+        return link.key == 'bằng' and link.rel == 'mnr' and link.head == root.index
     return w.rel == 'nmod' and parent.rel in {'sub', 'dob'}
 
 
@@ -388,8 +463,10 @@ def _timed_clause(words: list[_Word], root: _Word, when: range, syllables: list[
                   ending: str, analyze: Analyze) -> tuple[str, list[_Word]] | None:
     clause = [w for w in words if w.start >= when.stop or w.start + len(w.text.split()) <= when.start]
     aligned = any(w.start == when.start for w in words)
+    if aligned and root in clause and (shortened := _links(clause, root, ending == '?')):
+        return 'reduced', shortened
     if (aligned and root in clause and root.pos == 'V' and
-            any(w.rel == 'sub' and w.head == root.index for w in clause)):
+            any(w.head == root.index and (w.rel == 'sub' or (w.key == 'bằng' and w.rel == 'mnr')) for w in clause)):
         if root.key == 'là':
             return _nominal(clause, root, ending == '?')
         return _predicate(clause, root, ending == '?')
@@ -416,30 +493,59 @@ def _timed_clause(words: list[_Word], root: _Word, when: range, syllables: list[
     return _predicate(retry, head, ending == '?')
 
 
+def _concession(words: list[_Word], root: _Word, split: int) -> list[_Word] | None:
+    """A comma may join a concessive pair only at the actual second subject."""
+    if (words[0].key not in {'mặc dầu', 'mặc dù'} or words[0].pos != 'C' or words[0].head != root.index
+            or root.pos != 'V' or any(w.key in NEGATIONS | WH for w in words)):
+        return None
+    for i, marker in enumerate(words[2:-1], 2):
+        subject, verb = words[i-1], words[i+1]
+        if (subject.start == split and subject.rel == 'sub' and subject.head == verb.index
+                and marker.key == 'vẫn' and marker.rel == 'adv' and marker.head == verb.index
+                and verb.pos == 'V' and verb.head == root.index and root.index < subject.index
+                and any(w.rel == 'sub' and w.head == root.index for w in words[1:i-1])):
+            return words[1:i] + words[i+1:]
+    return None
+
+
 def convert(text: str, analyze: Analyze | None) -> Conversion:
     text = ' '.join(unicodedata.normalize('NFC', text).replace('_', ' ').split())
     ending = text[-1:] if text.endswith(('.', '?', '!')) else ''
     plain = text.removesuffix(ending).rstrip()
     syllables = plain.split()
-    original = Conversion('literal', plain, list(range(len(syllables))), {}, syllables)
-    if not analyze or ending == '!':
+    original = Conversion('literal', plain, list(range(len(syllables))), {}, syllables, syllables)
+    if not analyze:
         return original
     prefix, comma, rest = plain.partition(',')
+    concession = comma and prefix.casefold().startswith(('mặc dầu ', 'mặc dù ')) and ending != '?'
     if comma:
-        if not _TIME.fullmatch(prefix.rstrip().casefold()) or not rest.strip():
+        if not (concession or _TIME.fullmatch(prefix.rstrip().casefold())) or not rest.strip():
             return original
         plain = prefix.rstrip() + ' ' + rest.lstrip()
         syllables = plain.split()
     if not 2 <= len(syllables) <= 48 or not all(s.isalnum() for s in syllables):
         return original
     offsets = list(range(len(syllables)))
-    words = _parse(plain, ending, analyze, offsets)
+    # The decoder accepts only '.' and '?' as terminal punctuation. Preserve
+    # segmentation for exclamations without applying a declarative order.
+    words = _parse(plain, '' if ending == '!' else ending, analyze, offsets)
     root = next((w for w in words if w.rel == 'root'), None)
     if not root:
         return original
+    units = [w.text for w in words]
+    if not comma:
+        original = replace(original, words=units)
+    if ending == '!':
+        return original
     question = ending == '?'
     when, numbers = range(0), {}
-    match = None if comma else _patterns(words, root, question)
+    if concession:
+        clause = _concession(words, root, len(prefix.split()))
+        if not clause:
+            return original
+        match = 'reduced', clause
+    else:
+        match = None if comma else _patterns(words, root, question)
     if not match:
         time = _time(words, root, plain)
         if time is None:
@@ -448,12 +554,17 @@ def convert(text: str, analyze: Analyze | None) -> Conversion:
         if comma and when != range(len(prefix.split())):
             return original
         if when == range(len(syllables)) and not question:
-            return Conversion('literal', plain, offsets, numbers, syllables)
+            return Conversion('literal', plain, offsets, numbers, syllables, units)
         if comma:
-            original = Conversion('literal', plain, offsets, {}, syllables)
+            original = Conversion('literal', plain, offsets, {}, syllables, units)
         if when:
             match = _timed_clause(words, root, when, syllables, ending, analyze)
+        elif shortened := _links(words, root, question):
+            match = 'reduced', shortened
         elif root.pos == 'V' and root.key != 'là':
+            if (not question and words[-1].pos == 'T' and words[-1].key in {'nhé', 'ạ', 'nhỉ'}
+                    and words[-1].head == root.index and words[-1].rel == 'vmod'):
+                words = words[:-1]
             match = _predicate(words, root, question)
     if not match and not when and not question and root.pos in NOUNS and words[0].pos == 'M':
         noun = _noun(words, 0, 'root')
@@ -472,5 +583,5 @@ def convert(text: str, analyze: Analyze | None) -> Conversion:
         if w.head > w.index or (root.key == 'học' and previous == 'lớp' and w.head == w.index-1):
             numbers[w.start] = DIGITS[w.key]
     if order == offsets:
-        return Conversion('literal', plain, offsets, numbers, syllables)
-    return Conversion(rule, ' '.join(syllables[i] for i in order), order, numbers, syllables)
+        return Conversion('literal', plain, offsets, numbers, syllables, units)
+    return Conversion(rule, ' '.join(syllables[i] for i in order), order, numbers, syllables, units)

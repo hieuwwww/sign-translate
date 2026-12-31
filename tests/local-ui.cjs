@@ -39,8 +39,8 @@ async function testLocalTranslation(page) {
   const waitForText = text => page.waitForFunction(value => document.querySelector('textarea').value === value, text);
   assert.equal(await input.count(), 1, 'Thiếu ô nhập Tiếng Việt');
   assert.equal(await page.locator('html').getAttribute('lang'), 'vi');
-  assert.equal(await page.getByRole('combobox').count(), 0);
-  await page.getByText('Ký hiệu miền Bắc (Thái Nguyên)', {exact: true}).waitFor();
+  assert.equal(await speed.count(), 0);
+  assert.equal(await page.getByRole('combobox', {name: 'Vùng ký hiệu'}).inputValue(), 'B');
   await action('Dịch').click();
   await alert.getByText(/nhập/i).waitFor();
   assert.ok(await input.evaluate(el => el === document.activeElement && el.ariaInvalid === 'true'));

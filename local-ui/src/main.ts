@@ -7,6 +7,8 @@ import {CameraComponent} from './camera';
 import {facePaths} from './contours';
 
 type Player = HTMLPoseViewerElement | HTMLVideoElement;
+type Region = 'B' | 'T' | 'N';
+const regions = {B: 'Miền Bắc', T: 'Miền Trung', N: 'Miền Nam'};
 
 interface Metadata {
   kind: 'sentence' | 'label' | 'continuous' | 'dictionary' | 'composed';
@@ -28,7 +30,7 @@ interface DictionaryEntry {
   description: string;
   tl: string;
   type: number;
-  region: 'B' | null;
+  region: Region | null;
   paired?: boolean;
 }
 
@@ -61,6 +63,8 @@ function initialSpeed(): number {
 class TranslateComponent implements OnDestroy {
   readonly examples = ['Mắt tôi bị đau.', 'Tôi không biết.', 'Tôi không uống nước.', 'Cái nào là của bạn?', 'Bác sĩ', 'ông bà', 'cấp cứu'];
   readonly text = signal('');
+  readonly region = signal<Region>('B');
+  readonly translationText = signal<{gloss: string; words: string[]} | null>(null);
   readonly reverse = signal(false);
   readonly preview = signal<Preview | null>(null);
   readonly entries = signal<DictionaryEntry[]>([]);
@@ -70,8 +74,8 @@ class TranslateComponent implements OnDestroy {
   readonly mixed = computed(() => this.preview()?.metadata?.parts?.some(p => p.source === 'QIPEDC'));
   readonly sources = computed(() => {
     const parts = this.preview()?.metadata?.parts ?? [];
-    return [...new Set(parts.map(p => p.id ? `QIPEDC ${p.id} (${p.region ? 'miền Bắc' : 'không ghi vùng'})`
-      : `ViSign ${p.signer} (Thái Nguyên)`))].join(' · ');
+    return parts.map(p => p.id ? `${p.label}: QIPEDC ${p.id} (${this.regionTitle(p.region)})`
+      : `${p.label}: ViSign ${p.signer} (Thái Nguyên)`).join(' · ');
   });
   readonly pairId = signal('');
   readonly mode = signal<'pose' | 'video'>('pose');
@@ -378,6 +382,7 @@ class TranslateComponent implements OnDestroy {
     const current = this.preview();
     if (current) URL.revokeObjectURL(current.url);
     this.preview.set(null);
+    this.translationText.set(null);
     this.loading.set(false);
     this.error.set('');
     this.invalidText.set(false);
@@ -386,6 +391,17 @@ class TranslateComponent implements OnDestroy {
   edit(text: string) {
     this.clearPreview();
     this.text.set(text);
+  }
+
+  regionTitle(code?: string | null): string {
+    return code === 'B' || code === 'T' || code === 'N' ? `${regions[code]} (mã ${code})` : 'Không ghi vùng';
+  }
+
+  changeRegion(value: string): void {
+    if ((value !== 'B' && value !== 'T' && value !== 'N') || value === this.region()) return;
+    this.region.set(value);
+    // Only refresh submitted text. An open .pose or an unsubmitted draft stays local.
+    if (this.request && this.text().trim()) void this.translate();
   }
 
   swap() {
@@ -432,6 +448,9 @@ class TranslateComponent implements OnDestroy {
           void this.lookupDictionary(text, request);
           return;
         }
+        if (body.code === 'missing_parts' && typeof body.gloss === 'string' && Array.isArray(body.words)) {
+          this.translationText.set({gloss: body.gloss, words: body.words});
+        }
         this.error.set(body.message || 'Không thể dịch. Hãy thử lại.');
         this.loading.set(false);
         return;
@@ -460,7 +479,7 @@ class TranslateComponent implements OnDestroy {
     if (entry) headers.set('X-VSL-Entry', entry);
     return fetch(path, {
       method: 'POST', headers,
-      body: JSON.stringify({text}), signal: request.signal,
+      body: JSON.stringify(this.region() === 'B' ? {text} : {text, region: this.region()}), signal: request.signal,
     });
   }
 
@@ -472,7 +491,8 @@ class TranslateComponent implements OnDestroy {
       const {source, entries} = await response.json();
       if (request !== this.request) return;
       if (source !== 'QIPEDC' || !Array.isArray(entries) ||
-          !entries.every(entry => /^(?:D[0-9]{4,5}|W[0-9]{5,6})B?$/.test(entry.id))) {
+          !entries.every(entry => /^(?:D[0-9]{4,5}|W[0-9]{5,6})[BTN]?$/.test(entry.id) &&
+            (entry.region === null || entry.region === this.region()))) {
         throw new Error('Invalid dictionary response');
       }
       this.entries.set(entries);

@@ -25,7 +25,16 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18l-5-5m5 13H3l5 5"/></svg>
       <span>Đổi chiều</span>
     </button>
-    <h2 id="target">{{ reverse() ? 'Tiếng Việt' : dictionaryOnly || pairedEntry ? 'Từ điển QIPEDC' : mixed() ? 'Chuỗi ký hiệu' : item && !item.metadata ? 'Tệp trên máy' : 'Ký hiệu miền Bắc (Thái Nguyên)' }}</h2>
+    <div class="target">
+      <h2 id="target">{{ reverse() ? 'Tiếng Việt' : dictionaryOnly || pairedEntry ? 'Từ điển QIPEDC' : mixed() ? 'Chuỗi ký hiệu' : item && !item.metadata ? 'Tệp trên máy' : 'Ngôn ngữ ký hiệu' }}</h2>
+      @if (!reverse()) {
+        <select name="region" aria-label="Vùng ký hiệu" title="Ưu tiên ký hiệu theo vùng" #area [value]="region()" (change)="changeRegion(area.value)">
+          <option value="B">Miền Bắc</option>
+          <option value="T">Miền Trung</option>
+          <option value="N">Miền Nam</option>
+        </select>
+      }
+    </div>
   </div>
 
   @if (reverse()) {
@@ -90,17 +99,17 @@
         <div class="caption">
           <strong>{{ clip?.word ?? item?.name }}</strong>
           @if (clip) {
-            <span>{{ clip.id }} · {{ clip.region ? 'Miền Bắc (mã B)' : 'Không ghi vùng' }}</span>
+            <span>{{ clip.id }} · {{ regionTitle(clip.region) }}</span>
           } @else if (item?.metadata; as meta) {
             @if (meta.kind === 'continuous') {
-              <span>Đã duyệt · {{ meta.signer }} · {{ meta.attribution }}</span>
+              <span>Đã duyệt · {{ meta.signer }} · {{ meta.region }} · {{ meta.attribution }}</span>
             } @else if (meta.kind === 'dictionary') {
-              <span>QIPEDC · {{ meta.entry }} · {{ meta.region ? 'Miền Bắc (mã B)' : 'Không ghi vùng' }}</span>
+              <span>QIPEDC · {{ meta.entry }} · {{ regionTitle(meta.region) }}</span>
             } @else if (meta.kind === 'composed') {
               <span>{{ meta.rule && meta.rule !== 'literal' ? 'Bản ghép thử · Chưa duyệt nghĩa' : 'Xem từng từ · Theo thứ tự tiếng Việt' }}</span>
               <span>{{ sources() }}{{ !meta.signer ? ' · Có thể khác người ký' : '' }}</span>
             } @else {
-              <span>ViSign · {{ meta.signer }} · Bản xem thử{{ meta.coverage?.face === 0 ? ' · Thiếu nét mặt' : '' }}</span>
+              <span>ViSign · {{ meta.signer }} · {{ meta.region }} · Bản xem thử{{ meta.coverage?.face === 0 ? ' · Thiếu nét mặt' : '' }}</span>
             }
           } @else {
             <span>Tệp trên máy</span>
@@ -137,7 +146,7 @@
             @if ((entry !== clip || videoFailed()) && (entry.id !== pairedEntry || clip)) {
               <div [id]="entry.id">
                 @if ($first || entry.word !== matches[0].word) { <strong class="word">{{ entry.word }}</strong> }
-                <p class="region">{{ entry.region ? 'Miền Bắc (mã B)' : 'Không ghi vùng' }} · {{ entry.id }}</p>
+                <p class="region">{{ regionTitle(entry.region) }} · {{ entry.id }}</p>
               </div>
             }
             @if (entry.description || entry.tl) {
@@ -165,6 +174,12 @@
           <button type="button" class="back" (click)="showPose()">{{ item.metadata?.kind === 'continuous' ? 'Quay lại Pose' : 'Quay lại bản xem thử' }}</button>
         }
       </div>
+    } @else if (translationText(); as result) {
+      <div class="gloss" role="status">
+        <p>Thứ tự ký hiệu dự kiến</p>
+        <strong>{{ result.gloss }}</strong>
+        <p>Tách từ: {{ result.words.join(' · ') }}</p>
+      </div>
     } @else if (!item && !loading()) {
       <div class="empty">
         <svg viewBox="0 0 64 64" aria-hidden="true">
@@ -183,7 +198,8 @@
   @if (reverse()) {
     <p>Gợi ý thử nghiệm trong phạm vi kho mẫu. Hãy đối chiếu với người ký khi nghĩa chưa rõ.</p>
   } @else {
-    <p>Ưu tiên mẫu nguyên câu. Bản ghép từ các ký hiệu rời chưa được duyệt nghĩa và có thể thiếu nét mặt.</p>
+    <p>Ưu tiên vùng đã chọn. Khi thiếu mẫu, có thể dùng ký hiệu không ghi vùng hoặc mẫu ViSign từ Thái Nguyên.</p>
+    <p>Bản ghép từ các ký hiệu rời chưa được duyệt nghĩa và có thể thiếu nét mặt.</p>
   }
   <details>
     <summary>Nguồn dữ liệu và giấy phép</summary>

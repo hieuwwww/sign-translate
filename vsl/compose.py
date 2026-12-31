@@ -13,14 +13,31 @@ VERBS = {'BIẾT', 'UỐNG', 'ĐI', 'NÓI', 'HỌC', 'NGHE', 'NHÌN', 'ĐỌC', 
 
 def phrase(entry: dict) -> bool:
     # QIPEDC labels “tôi yêu bạn” and “tôi yêu bạn ấy” as verbs despite being sentences.
-    return (entry['id'] not in {'W04056B', 'D0139'} and
+    return (entry['id'] not in {'W04056B', 'W04056T', 'W04056N', 'D0139'} and
             entry['tl'].strip().casefold() not in {'câu', 'câu hỏi'} and
             not any(c in entry['word'] for c in '?!;:'))
 
 
-def variant(text: str, group: list[dict], media: dict) -> dict | None:
-    return min((e for e in group if e['id'] in media), default=None,
-               key=lambda e: (e['region'] != 'B', e['word'] != text, e['id']))
+def variant(text: str, group: list[dict], media: dict, region: str = 'B') -> dict | None:
+    return min((e for e in group if e['id'] in media and e['region'] in {region, None}), default=None,
+               key=lambda e: (e['region'] != region, e['word'] != text, e['id']))
+
+
+def _dictionary_part(entry: dict) -> dict:
+    return dict(id=entry['id'], label=entry['word'].upper(), source='QIPEDC', region=entry['region'], signer=None)
+
+
+def regional_sequence(match: dict, entries: dict, media: dict, region: str) -> list[dict]:
+    """Substitute signs in an existing ViSign gloss without re-parsing its Vietnamese source."""
+    parts = []
+    for label in match['labels']:
+        key = qipedc.key(label)
+        entry = variant(key, [e for e in entries.get(key, []) if phrase(e)], media, region)
+        if entry:
+            parts.append(_dictionary_part(entry))
+        else:
+            parts.append(dict(key=label, label=key.upper(), signer=match['signer'], source='ViSign', region=catalog.REGION))
+    return parts if any('id' in p for p in parts) else []
 
 
 def _order(spans: list[tuple[range, dict]], conversion: grammar.Conversion) -> tuple[list[dict], str]:
@@ -46,7 +63,8 @@ def _order(spans: list[tuple[range, dict]], conversion: grammar.Conversion) -> t
     return parts, conversion.rule
 
 
-def resolve(text: str, entries: dict, media: dict, index: dict, analyze: Analyze | None = None) -> dict:
+def resolve(text: str, entries: dict, media: dict, index: dict, analyze: Analyze | None = None,
+            *, region: str = 'B') -> dict:
     conversion = grammar.convert(text, analyze)
     # catalog.key strips a final period from each candidate span. Check boundaries first.
     declarative = not any(c in text.rstrip().removesuffix('.') for c in '.?!;:,…')
@@ -58,22 +76,35 @@ def resolve(text: str, entries: dict, media: dict, index: dict, analyze: Analyze
     # Minimum uncovered tokens, then minimum parts. Try long spans first to
     # settle ties. Retain missing tokens so that no partial result is playable.
     n = len(tokens)
+    # A sign may cover several parser words, but never half of one. A validated
+    # time/count can correct a joined token such as “nước_chín ngày trước”.
+    boundaries = {0, n, *conversion.numbers}
+    offset = 0
+    for unit in conversion.words:
+        offset += len(unit.split())
+        boundaries.add(offset)
+    for i in conversion.numbers:
+        boundaries.add(i + 1)
+    if conversion.order:
+        boundaries.add(conversion.order[0])
     best = {n: (0, 0, [])}
-    for start in reversed(range(n)):
+    next_word = n
+    for start in sorted(boundaries - {n}, reverse=True):
         options = []
-        for end in range(min(n, start + 9), start, -1):  # longest pinned label
+        for end in range(max(next_word, min(n, start + 9)), next_word-1, -1):  # longest pinned label
+            if end not in best:
+                continue
             word = ' '.join(tokens[start:end])
             # A verified cardinal can share its spelling with an unrelated
             # dictionary sign (e.g. “chín” = ripe). Keep full phrases intact.
             key = conversion.numbers.get(start, catalog.key(word)) if end == start + 1 else catalog.key(word)
             choices = signs.get(key)
-            entry = variant(word, [e for e in entries.get(key, []) if phrase(e)], media)
-            if choices:
+            entry = variant(word, [e for e in entries.get(key, []) if phrase(e)], media, region)
+            if choices and (region == 'B' or not entry):
                 part = dict(choices=choices, label=key.upper(), source='ViSign', region=catalog.REGION)
             elif entry:
-                part = dict(id=entry['id'], label=entry['word'].upper(), source='QIPEDC',
-                            region=entry['region'], signer=None)
-            elif end == start + 1 or key in entries:
+                part = _dictionary_part(entry)
+            elif end == next_word or key in entries:
                 part = dict(missing=word)
             else:
                 continue
@@ -81,11 +112,13 @@ def resolve(text: str, entries: dict, media: dict, index: dict, analyze: Analyze
             options.append((missing + (end - start if 'missing' in part else 0), count + 1,
                             [(range(start, end), part), *suffix]))
         best[start] = min(options, key=lambda opt: opt[:2])
+        next_word = start
 
     parts, rule = _order(best[0][2], conversion)
     missing = [p['missing'] for p in parts if 'missing' in p]
     if missing or not parts:
-        return dict(parts=[], missing=missing or [text], rule=None)
+        return dict(parts=[], missing=missing or [text], rule=None, words=conversion.words,
+                    gloss=conversion.gloss if rule != 'literal' else ' '.join(tokens))
     groups = [set(p['choices']) for p in parts if 'choices' in p]
     common = set.intersection(*groups) if groups else set()
     for part in parts:

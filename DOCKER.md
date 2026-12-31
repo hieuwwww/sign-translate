@@ -46,19 +46,37 @@ uv sync --locked --python 3.11
 
 Kết quả lần lượt là `Tôi nước uống không` và `Cường táo ăn mấy`. Để kiểm tra **API đang chạy**, dùng yêu cầu `compose` ở mục 2: `labels` phải là `TÔI, NƯỚC, UỐNG, KHÔNG`. Nếu thiếu mô hình hoặc không nạp được, API vẫn tra mẫu và dùng quy tắc phủ định ba cụm của B5. Kiểm `docker compose logs api`, chạy lại `prepare-grammar` và `docker compose restart api`. Khi phân tích không khớp toàn câu, giữ thứ tự nhập. Giới hạn phân tích là 48 tiếng, một câu đơn; giữ cả dấu hỏi cuối câu khi nhập.
 
-**Đối chiếu nguồn:** năm nhóm luật đang chạy bám theo bảng 3.4–3.8, ví dụ bảng 3.13 và trang 54–55 [luận án](VSL-DIC/uftai-ve-tai-day30075.pdf). `syntax.json` ghi các cặp cấu trúc trích từ [kho 10.000 cặp](https://github.com/BichDiep/Parallel-Corpus-Vie-VSL/tree/f57558c3fa79ced8a961cba825157c573fd4c74d), kèm số dòng từ 1. Có 82 cặp có cây rỗng, 8.039 cặp cấu trúc khác nhau, 474 cấu trúc nguồn có nhiều đích và 142 dòng thay đổi số lần xuất hiện của các từ phủ định. Đây là dữ liệu đối chiếu; không tự động áp dụng các mẫu đó như 8.025 luật gốc. Ví dụ dòng 1.461 mất `không`, dòng 2.873 có thứ tự khác bảng 3.8.
+**Thử rút gọn:** `docker compose run --rm vsl gloss 'viết bằng bút chì'` cho `viết bút chì`. Ghép mẫu chỉ dùng trọn từ đã tách. Để thử cả phát pose, dùng `viết bằng bút bi` sau khi nhập `W00381`.
+
+**Đối chiếu nguồn:** xem [checklist từng luật, ví dụ và phần còn thiếu](docs/research/vsl-rule-checklist.md) theo bảng 1.1, 3.3–3.13 và trang 54–55 [luận án](VSL-DIC/uftai-ve-tai-day30075.pdf). `syntax.json` ghi các cặp cấu trúc trích từ [kho 10.000 cặp](https://github.com/BichDiep/Parallel-Corpus-Vie-VSL/tree/f57558c3fa79ced8a961cba825157c573fd4c74d), kèm số dòng từ 1. Có 82 cặp có cây rỗng, 8.039 cặp cấu trúc khác nhau, 474 cấu trúc nguồn có nhiều đích và 142 dòng thay đổi số lần xuất hiện của các từ phủ định. Đây là dữ liệu đối chiếu; không tự động áp dụng các mẫu đó như 8.025 luật gốc. Ví dụ dòng 1.461 mất `không`, dòng 2.873 có thứ tự khác bảng 3.8.
 
 ### Nhập pose QIPEDC và lập chỉ mục webcam
 
-Khi có quyền tải và trích cho thử nghiệm cục bộ, thay `CAN_CU_NOI_BO` bằng tham chiếu nội bộ. Chạy thử vài mã trước, sau đó chạy cả lô với cùng tham chiếu. Lệnh không có `--code` duyệt 3.293 mã, có thể cần nhiều giờ và nhiều GB trống.
+Khi có quyền tải và trích cho thử nghiệm cục bộ, thay `CAN_CU_NOI_BO` bằng tham chiếu nội bộ. Chạy thử vài mã trước, sau đó chạy cả lô với cùng tham chiếu. Lệnh không có `--code` duyệt 3.293 mã miền Bắc và không ghi vùng, có thể cần nhiều giờ và nhiều GB trống. Chỉ định `--code` để nhập mã bất kỳ trong cả 4.362 mã.
 
 ```bash
 docker compose run --rm vsl prepare-qipedc-poses --rights-ref CAN_CU_NOI_BO --jobs 2 \
-  --code D0151B --code W00432 --code W03990 --code W01122B --code W01122
+  --code D0151B --code W00432 --code W03990 --code W01122B --code W01122T --code W01122N --code W01122
 docker compose run --rm vsl prepare-qipedc-poses --rights-ref CAN_CU_NOI_BO --jobs 3 \
   > .vsl/qipedc/import.json 2> .vsl/qipedc/import.log
 docker compose run --rm vsl prepare-motion
 docker compose restart api  # nếu dịch vụ đang chạy
+```
+
+**Bổ sung miền Trung và miền Nam** khi đã có danh mục và lô mặc định. Đoạn Bash sau lấy 1.069 mã `T`/`N` từ JSON đã ghim; CLI kiểm lại danh mục và dùng lại cặp đúng nếu chạy tiếp. Có thể bỏ qua bước này khi chỉ cần miền Bắc. Lập chỉ mục webcam v5 vẫn chỉ dùng phạm vi cũ; nếu đã có v5 thì chỉ cần nạp lại API sau khi thêm `T`/`N`.
+
+```bash
+mapfile -t codes < <(python3 -c 'import json
+for row in json.load(open(".vsl/qipedc/index.json", encoding="utf-8"))["data"]:
+    if row["_id"].endswith(("T", "N")):
+        print("--code=" + row["_id"])')
+if (( ${#codes[@]} == 1069 )); then
+  docker compose run --rm vsl prepare-qipedc-poses --rights-ref CAN_CU_NOI_BO --jobs 3 \
+    "${codes[@]}" > .vsl/qipedc/regions.json 2> .vsl/qipedc/regions.log
+else
+  echo 'Kiểm tra lại danh mục QIPEDC trước khi nhập.' >&2
+fi
+docker compose up -d --wait --force-recreate api frontend
 ```
 
 - Mỗi mã có `.mp4`, `.pose` và `.json` trong `.vsl/qipedc/media/`. Pose trích từ chính MP4 phát, giữ đầy đủ khung và điểm mặt. API chỉ nhận mã có bản ghi hoàn tất. Công cụ giả định một người ký trong video minh họa; đây không phải kiểm duyệt thủ công từng video hay xác nhận vùng Thái Nguyên.
@@ -86,7 +104,7 @@ API trả `{"status":"ready","usable":94,"total":94}` khi đủ dữ liệu **po
 |---|---|
 | 422 | Nhập một từ hoặc câu có nội dung, tối đa 500 ký tự. |
 | 404 `not_found` | Thử một ví dụ có sẵn; kiểm tra dấu tiếng Việt và dấu hỏi. |
-| 404 `missing_parts` | Kiểm tra cụm được nêu, nhập thêm cặp nếu có nguồn rồi nạp lại API. |
+| 404 `missing_parts` | `words` là các từ trước khi rút gọn, `gloss` là thứ tự dự kiến, `missing` là các cụm thiếu. Ví dụ `viết bằng bút chì` thiếu nguyên `bút chì`. Không có pose một phần. |
 | 422 `too_long` | Chia nhỏ câu ghép (tối đa 12 đoạn, 1.800 khung kể cả chuyển tiếp). |
 | 409 `blocked` hoặc `ambiguous` | Mẫu cần đối chiếu nghĩa hoặc có nhiều cách ký. Không thay bằng cách ghép khác. |
 | 503 `unavailable` | Kiểm tra `docker compose ps` và `/api/health`. Nếu báo thiếu hoặc hỏng dữ liệu, chạy các lệnh phục hồi dưới đây. |
@@ -100,7 +118,7 @@ docker compose restart api                  # nạp lại chỉ mục sau khi s�
 
 Nếu `prepare-poses` trả mã 2, đọc `issues` theo người ký và nhãn. Mẫu thiếu khung tay cần kiểm tra lại nguồn. Mỗi lần tra, API kiểm mã tệp pose theo chỉ mục đã nạp; mất `TÔI (S010)` sẽ chặn câu có mẫu đó dù còn `TÔI (S010_1)`. Câu đủ dữ liệu vẫn chạy. Nếu chỉ mất kết nối, dùng `docker compose up -d --wait api frontend` rồi nhấn **Dịch** lại.
 
-Để thử trực tiếp, `POST /api/translate` chỉ nhận JSON có trường `text`. Khi thành công, nội dung là `application/pose`; `X-VSL-Metadata` là JSON ASCII ghi trạng thái `preview`, loại, vùng, dòng nguồn, người ký, thứ tự nhãn, số khung, fps và ghi công. Ví dụ lưu vào tệp tạm mới:
+`POST /api/translate` và `POST /api/dictionary` nhận JSON gồm `text` và tùy chọn `region`: `B` (mặc định), `T` hoặc `N`. Giá trị khác trả `422`. Khi dịch thành công, nội dung là `application/pose`; `X-VSL-Metadata` là JSON ASCII mô tả kết quả. Ví dụ lưu vào tệp tạm mới:
 
 ```bash
 out="$(mktemp --suffix=.pose)"
@@ -112,15 +130,21 @@ curl --fail -sS -D - -H 'Content-Type: application/json' -H 'X-VSL-Playback: com
   --data '{"text":"Tôi không uống nước."}' http://127.0.0.1:8080/api/translate -o /dev/null
 curl --fail -sS -H 'Content-Type: application/json' \
   --data '{"text":"ÔNG_BÀ"}' http://127.0.0.1:8080/api/dictionary
+curl --fail -sS -H 'Content-Type: application/json' -H 'X-VSL-Playback: compose' \
+  --data '{"text":"đặc biệt","region":"T"}' http://127.0.0.1:8080/api/dictionary
+curl --fail -sS -D - -H 'Content-Type: application/json' -H 'X-VSL-Playback: compose' \
+  --data '{"text":"đặc biệt","region":"N"}' http://127.0.0.1:8080/api/translate -o /dev/null
 ```
 
-Với `X-VSL-Playback: paired`, một bản quay khớp có thêm `video_id` và `coverage`. App hiển thị **Pose** mặc định, tải nền `GET /api/videos/{video_id}.mp4` (hỗ trợ `Range`) và chuyển **Video** đúng vị trí. Sau mỗi vòng, khung cuối dừng khoảng 500 ms thực. Mẫu đóng góp đủ điều kiện trả `kind: "continuous"`, `status: "approved"`. Nhiều mẫu được duyệt cùng khớp trả 409. Danh mục đóng góp hỏng trả 503; kiểm và chạy lại `prepare-pairs` trước khi khởi động lại API. Không gửi tiêu đề này thì API giữ kết quả B2.
+Với `X-VSL-Playback: paired`, một bản quay khớp có thêm `video_id` và `coverage`. App hiển thị **Pose** mặc định, tải nền `GET /api/videos/{video_id}.mp4` (hỗ trợ `Range`) và chuyển **Video** đúng vị trí. Sau mỗi vòng, khung cuối dừng khoảng 500 ms thực. Mẫu đóng góp đủ điều kiện trả `kind: "continuous"`, `status: "approved"`. Nhiều mẫu được duyệt cùng khớp trả 409. Danh mục đóng góp hỏng trả 503; kiểm và chạy lại `prepare-pairs` trước khi khởi động lại API. Không gửi tiêu đề phát và không chỉ định `region` thì API giữ kết quả B2.
 
 Khi nạp danh mục, nếu MP4 đóng góp thiếu hoặc sai mã kiểm tra, API chỉ trả pose đã duyệt còn hợp lệ. Nếu thiếu dữ liệu câu tiếng Việt, API tạm ngừng phục vụ các video đóng góp vì không thể kiểm tra các câu bị cách ly. Mỗi yêu cầu MP4, kể cả `Range`, cần chỗ tạm trong container bằng dung lượng clip. API kiểm tra và gửi cùng một bản sao, rồi dọn bản sao khi kết thúc yêu cầu. Kho `.vsl/` vẫn được gắn chỉ đọc.
 
 `POST /api/dictionary` trả `200` với `source: "QIPEDC"` và `entries` (ở đây có `D0151B`, `region: "B"`). `region: null` là không ghi vùng. Danh sách rỗng nghĩa là không khớp nguyên mục; `422` là sai đầu vào, `503` là chưa có danh mục hợp lệ. Giao diện tra thêm nguyên văn khi `/api/translate` trả `404 not_found` hoặc phát được pose. Lỗi QIPEDC không chặn pose. Câu bị chặn, lỗi dịch vụ hay lỗi giải mã không chuyển sang nguồn khác.
 
-Với `X-VSL-Playback: compose`, API giữ các ưu tiên của `paired`, bổ sung cặp từ điển (`kind: dictionary`), rồi mới thử ghép (`kind: composed`). `parts` và `labels` theo đúng thứ tự phát. `rule` ghi phép chuyển chính: `negative` (phủ định cuối), `object` (bổ ngữ trước động từ), `number` (số đếm), `question` (từ hỏi), `reduced` (rút gọn) hoặc `literal` (theo thứ tự nhập). Câu ghép mới giữ thời lượng từng mẫu, căn vai ở 30 fps và thêm bốn khung chuyển tiếp mỗi chỗ nối. `/api/dictionary` cùng tiêu đề trả `paired` theo mã. Gửi thêm `X-VSL-Entry: W01122` khi dịch `đặc biệt` để chọn đúng bản này. Mã phải thuộc mục đang tra.
+`X-VSL-Playback: compose` hoặc chỉ định `region` khi dịch sẽ bật tra cặp từ điển (`kind: dictionary`) và ghép (`kind: composed`). Miền Bắc ưu tiên bản duyệt và ViSign. Với Trung/Nam, API tìm nguyên mục QIPEDC trước, sau đó có thể thay từng ký hiệu trong chuỗi ViSign theo thứ tự đã có. Trong QIPEDC ưu tiên mã thuộc vùng đã chọn, sau đó đến mã không ghi vùng. Ví dụ trên trả `W01122T` trước `W01122` khi tra, và phát `W01122N` khi dịch nếu có cặp hợp lệ. `/api/dictionary` với tiêu đề `compose` trả `paired` theo mã. Gửi thêm `X-VSL-Entry: W01122` khi dịch `đặc biệt` để chọn bản không ghi vùng. Mã phải thuộc mục và phạm vi vùng đang tra.
+
+`parts` và `labels` theo thứ tự phát; xem nguồn và vùng thực của từng phần, kể cả mẫu ViSign dự phòng từ Thái Nguyên. `rule` ghi phép chuyển chính: `negative` (phủ định cuối), `object` (bổ ngữ trước động từ), `number` (số đếm), `question` (từ hỏi), `reduced` (rút gọn) hoặc `literal` (không đổi trật tự). Câu ghép mới giữ thời lượng từng mẫu, căn vai ở 30 fps và thêm bốn khung chuyển tiếp mỗi chỗ nối.
 
 ### Nhận một từ hoặc cả câu từ camera và video
 
@@ -189,6 +213,8 @@ tools="$(mktemp -d)"
 npm install --prefix "$tools" playwright-core@1.65.1
 "$tools/node_modules/.bin/playwright-core" install chromium
 NODE_PATH="$tools/node_modules" node tests/local-ui.cjs
+NODE_PATH="$tools/node_modules" node tests/regional.cjs  # cần VnCoreNLP và cặp cả ba miền
+NODE_PATH="$tools/node_modules" node tests/reverse.cjs
 ```
 
 Các phép đối chiếu dùng kho ViSign và QIPEDC gốc, trước khi thêm bản đóng góp trùng chữ. `tests.check_coverage` kiểm B2, `paired` và `compose`: 94/94 pose, 84/84 nhãn, 158/158 câu, 81/81 nhãn ngoài tập câu, 3/3 trường hợp trùng ưu tiên câu, 4202 trả `409 blocked`. Chế độ cặp kiểm thêm 94 đầu vào có pose toàn đoạn và video (`206`), 145 câu chỉ ghép pose. `tests/local-ui.cjs` thử trình phát, bàn phím, mở tệp, 320 px, câu mới, đổi mã và phát video chỉ khi bấm ở kho chưa nhập (MP4 màu thay cho mạng ngoài). Kiểm webcam phát MP4 `D0151B` cục bộ qua luồng camera giả lập, chạy mô hình thật, thử từ chối/cấp quyền muộn và đổi chiều giữa yêu cầu. Không cần camera vật lý cho bài kiểm này.

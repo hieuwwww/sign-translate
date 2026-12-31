@@ -123,7 +123,7 @@ def prepare(root: Path, rights_ref: str, codes: list[str], *, refresh: bool = Fa
     ref = rights_ref.strip()
     if not ref or not 1 <= jobs <= 4:
         raise ValueError('Cần căn cứ quyền tải và trích nội bộ, từ 1 đến 4 tiến trình')
-    entries = {e['id']: e for group in qipedc.load(root).values() for e in group}
+    entries = {e['id']: e for group in qipedc.load(root, all_regions=bool(codes)).values() for e in group}
     if unknown := set(codes) - entries.keys():
         raise ValueError('Mã ngoài danh mục đã chọn: ' + ', '.join(sorted(unknown)))
     order = list(dict.fromkeys(codes)) if codes else sorted(

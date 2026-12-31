@@ -1,12 +1,18 @@
-# Tiếng Việt và ký hiệu miền Bắc (Thái Nguyên)
+# Tiếng Việt ↔ ngôn ngữ ký hiệu Việt Nam
 
 Nhập **xin lỗi** rồi nhấn **Dịch**. App mở **Pose** trước và tải nền **Video** của chính lần ký đó. Bấm **Tạm dừng** khi tay đang chuyển động rồi đổi qua lại để so sánh cùng thời điểm. Đổi cách xem giữ tốc độ và trạng thái phát. Mỗi vòng giữ khung cuối khoảng **0,5 giây** ở mọi tốc độ, cả khi xem tệp riêng hoặc video từ điển. Bấm **Tạm dừng** trong khoảng nghỉ để xem lâu hơn, **Phát** để bắt đầu vòng mới.
+
+**Chọn vùng khi dịch sang ký hiệu:** nhập **đặc biệt**, nhấn **Dịch**, rồi đổi **Miền Bắc** (mặc định) → **Miền Trung** → **Miền Nam**. Khi đã [nhập đủ các cặp](DOCKER.md#nhập-pose-qipedc-và-lập-chỉ-mục-webcam), mã phát lần lượt là `W01122B`, `W01122T`, `W01122N`. Có thể chọn **Xem bản W01122** để so với bản không ghi vùng. Đổi vùng dịch lại nội dung đã gửi. Bản nháp chưa dịch và tệp `.pose` mở riêng vẫn ở trên máy.
+
+Thử **viết bằng bút chì** sau khi bật VnCoreNLP: `viết · bằng · bút chì` → **viết bút chì**. Kho hiện thiếu mẫu **bút chì** nên app hiện thứ tự dự kiến và báo thiếu nguyên cụm. Thử **viết bằng bút bi** để xem pose `VIẾT → BÚT BI`. Xem [checklist theo từng bảng trong luận án](docs/research/vsl-rule-checklist.md).
 
 Thử **Tôi không uống nước.** để xem `TÔI → NƯỚC → UỐNG → KHÔNG` sau khi [bật VnCoreNLP](DOCKER.md#ngữ-pháp-và-vncorenlp-cục-bộ). Đây là bản ghép thử từ bốn ký hiệu rời, chưa duyệt nghĩa. Khi không có video trọn câu, app chỉ phát pose. Với **ông bà** hoặc **cấp cứu**, app mở cặp Pose và Video nếu đã [nhập mẫu QIPEDC](DOCKER.md#nhập-pose-qipedc-và-lập-chỉ-mục-webcam). Nếu chưa có cặp, chọn **Xem video QIPEDC** để xem qua mạng.
 
 **Từ ký hiệu sang tiếng Việt:** bấm **Đổi chiều** rồi chọn **Một từ** (0,3–8 giây) hoặc **Cả câu** (0,5–16 giây). Chọn **Mở video** (tối đa 100 MiB) hoặc **Bật camera → Bắt đầu ký → Kết thúc**. Có thể mở WebM, MP4, MOV và các tệp video khác nếu trình duyệt giải mã được. Trình duyệt chỉ gửi thời gian và 44 điểm vai, bàn tay đến API cục bộ.
 
 Thử tải [video QIPEDC D0140](https://qipedc.moet.gov.vn/videos/D0140.mp4), chọn **Cả câu → Mở video**. Khi đã nhập đủ mẫu, kết quả mong đợi là **“Bạn ấy yêu tôi.”** Với **Một từ**, phân biệt [má (phần mặt)](https://qipedc.moet.gov.vn/videos/W02144.mp4) và [mẹ (còn gọi là má)](https://qipedc.moet.gov.vn/videos/W02110.mp4). Xem [phép đối chứng và cách chạy lại](docs/research/vsl-reverse.md) và [báo cáo toàn dự án](docs/vsl-slides.html) (tải HTML để trình chiếu ngoại tuyến).
+
+Hai câu thử thêm: [Bạn yêu tôi](https://qipedc.moet.gov.vn/videos/D0138.mp4) và [Tôi yêu bạn](https://qipedc.moet.gov.vn/videos/W04056B.mp4). Cả hai là mẫu có trong kho đối chiếu. Với [câu chào của VieSign](https://drive.google.com/file/d/1sOqpbuWg1MwaMS1i3fgSbeI2QpYlucfR/preview), lần thử có SignWriting nháp nhưng chưa nhận ra câu. Chọn vùng chỉ áp dụng khi dịch **từ tiếng Việt**; nhận dạng từ video và webcam vẫn dùng kho miền Bắc và không ghi vùng.
 
 Để hai vai trong hình và thả tay xuống trước và sau lượt ký. Ứng dụng lọc riêng từng tay ở hai đầu và trong khoảng nghỉ giữa các ký hiệu, giữ mốc thời gian gốc. Mở **SignWriting nháp** để đối chiếu hình tay và mũi tên với video, hoặc **Mã FSW của lượt ký** để đọc chuỗi văn bản. Một lượt đủ chuyển động vẫn có thể có bản nháp khi không tìm được gợi ý. Đây là ước lượng từ ảnh phẳng, chưa ghi nét mặt, chiều sâu hay tiếp xúc. Xem [cách mã hóa, lọc mẫu và kết quả thử](docs/research/vsl-events.md).
 
@@ -29,7 +35,7 @@ Mở **[trang dịch cục bộ](http://127.0.0.1:8080/sign/translate/)**. Chọ
 
 Chọn **Tốc độ** cạnh **Phát / Tạm dừng**. Mặc định **0,75×**; chọn **0,5×** hoặc **0,25×** để nhìn kỹ tay, **1×** để xem tốc độ gốc, **1,25×** hoặc **1,5×** để xem nhanh. Đổi ngay tại vị trí hiện tại, kể cả lúc dừng. Trình duyệt nhớ mức chọn cho câu tiếp theo, video và tệp `.pose` nếu cho phép lưu cục bộ. Tốc độ xem không thay đổi tệp gốc.
 
-| Đầu vào | Kết quả đã kiểm qua API |
+| Đầu vào | Kết quả đã kiểm qua API (mặc định miền Bắc) |
 |---|---|
 | Mắt tôi bị đau. | `MẮT → TÔI → ĐAU` · S010 · 65 khung, 30 fps |
 | Tôi không biết. | `TÔI → BIẾT → KHÔNG` · S010 |
@@ -47,13 +53,13 @@ Chọn **Tốc độ** cạnh **Phát / Tạm dừng**. Mặc định **0,75×**
 | xin lỗi | Pose và Video ViSign `S010` · 66 khung, 30 fps. Bản quay khác: QIPEDC `W03990` |
 | Xin chào. | Chưa có mẫu trong từ điển này |
 
-**QIPEDC:** danh mục ghim ngày 25/12/2026 chọn 534 mã B và 2.759 mã không ghi vùng, tổng cộng **3.293 mã, 3.275 nhãn**. Có 18 nhãn có hai mã để chọn và 20 nhãn trùng chữ với ViSign. Đây là số mục tra được, không phải số video đã kiểm hay pose đã tạo. “Không ghi vùng” giữ nguyên thông tin từ nguồn, chưa xác nhận dùng chung cả nước. Tra chữ, nghĩa và các cặp đã nhập trên máy. Chọn **Xem bản** theo mã để đối chiếu các bản quay khác nhau.
+**QIPEDC:** danh mục ghim ngày 25/12/2026 có **4.362 mã, 3.314 nhãn**: 534 Bắc (`B`), 522 Trung (`T`), 547 Nam (`N`), 2.759 không ghi vùng. Kho thử cục bộ có **4.358 cặp MP4/pose hợp lệ** cho 3.310 nhãn, đủ các mã có vùng. Bốn mã chưa có cặp đều không ghi vùng: `W00206`, `W01401`, `W01571`, `W01951`. “Không ghi vùng” không có nghĩa là đã xác nhận dùng chung cả nước. Tra chữ, nghĩa và các cặp đã nhập trên máy. Chọn **Xem bản** theo mã để đối chiếu các bản quay khác nhau.
 
 **ViSign:** 94/94 clip đủ điều kiện ghép, 84/84 nhãn có mẫu. API phát được 158/158 câu và 81/81 nhãn ngoài tập câu. Ba khóa `lạnh`, `làm ơn`, `có` trùng cả hai tập và trả về câu, tổng cộng **239 đầu vào khác nhau**. Dòng 4202 bị cách ly. Đây là số mẫu chạy được, không phải điểm chính xác ngôn ngữ.
 
 Trong đó **94 đầu vào một clip** dùng 84 bản quay, giữ đủ thời lượng cả video và pose. **145 câu nhiều clip** chỉ có bản ghép pose. Cả 94 MP4 ViSign có pose tương ứng, nhưng không có điểm mặt trong 4.583 khung: đây là mẫu xem thử, cần người ký tại địa phương kiểm tra nghĩa, nét mặt và chuyển tiếp. Tải nền vẫn dùng băng thông, video lỗi có thể thử lại hoặc quay về Pose.
 
-App ưu tiên bản quay đã duyệt, câu và nhãn ViSign rồi nguyên mục QIPEDC. Với 10 nhãn có hai người ký, tra riêng ưu tiên `S010`; câu có sẵn dùng đúng người ký của corpus. Nếu thiếu pose đã chọn, app báo lỗi. Với câu mới, app tìm các cụm phủ đủ chữ, giữ từ lặp và báo phần thiếu. Khi ghép, ứng dụng tự chọn một bản khả dụng cho mỗi cụm, ưu tiên ViSign rồi mã B. Không coi hai mã có cùng chữ là bằng chứng cùng nghĩa hoặc cùng người ký.
+Trong QIPEDC, app ưu tiên bản hợp lệ **đúng vùng** trước bản không ghi vùng và loại mã của hai vùng còn lại. Với miền Bắc, bản đã duyệt và ViSign Thái Nguyên được ưu tiên. Với Trung/Nam, app tìm nguyên mục QIPEDC trước, rồi chọn từng phần; có thể dùng ViSign Thái Nguyên khi thiếu, chẳng hạn với `tôi`. Xem nguồn từng phần dưới trình phát. Câu ViSign có sẵn giữ thứ tự ký hiệu khi thay mẫu. Câu mới giữ từ lặp và báo cụm thiếu. Không coi hai mã cùng chữ là bằng chứng cùng nghĩa hoặc cùng người ký.
 
 **Ngữ pháp cho câu mới:** VnCoreNLP tách từ, gắn nhãn và tìm quan hệ giữa các từ ngay trên máy. Bộ chuyển đổi dựa trên [năm nhóm quy tắc của Nguyễn Thị Bích Điệp](docs/superpowers/specs/2026-12-28-vsl-grammar-design.md): số đếm sau danh từ, động từ trước phủ định, bổ ngữ trước động từ, từ hỏi ở cuối và phủ định cuối câu. Có rút gọn theo ngữ cảnh, chẳng hạn `Khế thì chua` → `Khế chua`. Giữ cụm có sẵn như `không có`. Với câu hỏi nên nhập dấu `?`. Nếu cấu trúc chưa rõ hoặc việc đảo sẽ cắt đôi ký hiệu, app ghi **Xem từng từ · Theo thứ tự tiếng Việt**. Thiếu mẫu thì app nêu phần thiếu.
 
@@ -135,7 +141,7 @@ python3 -m vsl lookup 'Xin chào.' --news .vsl/local/samples.csv
 ## Nguồn và kiểm tra
 
 - [Nghiên cứu webcam/video → pose → SignWriting](docs/research/vsl-webcam-signwriting.md): phân biệt lớp vẽ trực tiếp với phiên âm cả ký hiệu, cách lưu mốc và đánh giá trên người ký miền Bắc.
-- [Từ điển QIPEDC](https://qipedc.moet.gov.vn/dictionary) · [giới thiệu nguồn ba miền](https://qipedc.moet.gov.vn/slang2) · [thiết kế B3 và đối chiếu mã](docs/superpowers/specs/2026-12-25-vsl-qipedc-design.md). App phát video tại nguồn, không kèm kho video hoặc bộ pose QIPEDC.
+- [Từ điển QIPEDC](https://qipedc.moet.gov.vn/dictionary) · [giới thiệu nguồn ba miền](https://qipedc.moet.gov.vn/slang2) · [thiết kế B3 và đối chiếu mã](docs/superpowers/specs/2026-12-25-vsl-qipedc-design.md). Repo không kèm video hay pose QIPEDC. App dùng cặp cục bộ đã nhập hoặc mở video tại nguồn theo lựa chọn của người dùng.
 - [ViSign-V1, Hoang Diep Nguyen và cộng sự](https://zenodo.org/records/23457803), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): `region_03`, góc `front`. Video mẫu rời ghép các clip nguyên vẹn theo thứ tự, bỏ âm thanh, mã hóa lại H.264.
 - [Parallel-Corpus-Vie-VSL, BichDiep](https://github.com/BichDiep/Parallel-Corpus-Vie-VSL/tree/f57558c3fa79ced8a961cba825157c573fd4c74d): câu nguồn `Vie10k.txt` và bảng đối chiếu dựa trên chú thích đích. Chỉ dùng cho nghiên cứu và giáo dục; trích dẫn kho khi sử dụng.
 - `python3 -m unittest discover -s tests -v` chạy kiểm thử ngoại tuyến với ZIP nhỏ và video màu tạo tạm. Sau `uv sync --locked --python 3.11`, dùng `.venv/bin/python -m unittest discover -s tests -v` để chạy cả kiểm thử pose và API. Xem [kiểm nhận với dữ liệu thật](DOCKER.md#4-kiểm-nhận) và [thiết kế tra cứu cục bộ](docs/superpowers/specs/2026-12-24-vsl-local-api-design.md).

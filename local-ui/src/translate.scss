@@ -81,6 +81,9 @@ main.dragging { outline: 3px dashed var(--accent); }
 .direction label, .direction #camera-title { color: var(--accent); padding-inline-start: 28px; }
 h2 { padding-inline-start: 16px; }
 .direction h2 { text-wrap: balance; }
+.target { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 7px 20px 7px 0; gap: 6px; }
+.target h2 { padding-block: 0; padding-right: 0; }
+.target select { margin-left: 16px; font-weight: 600; max-width: 100%; }
 form { min-width: 0; padding: 24px 28px; }
 textarea {
   display: block;
@@ -115,6 +118,8 @@ section {
 }
 progress { position: absolute; width: 140px; z-index: 1; }
 .empty { text-align: center; color: #665850; padding: 20px; }
+.gloss { padding: 24px; max-width: 100%; overflow-wrap: anywhere; text-align: center; color: #665850; line-height: 1.5; }
+.gloss strong { display: block; margin: 8px 0 18px; color: #191412; font-size: clamp(1.4rem, 2.4vw, 2rem); }
 .empty svg { width: 66px; height: 66px; stroke: #896c59; }
 .empty p { margin: 16px auto 4px; }
 .empty button { color: #934105; text-decoration: underline; text-underline-offset: 4px; }
@@ -159,7 +164,7 @@ video { display: block; width: 100%; height: auto; max-height: 64svh; background
 .caption { flex: 1 0 min(100%, 12rem); min-width: 0; }
 .controls { flex-wrap: wrap; min-width: 0; gap: inherit; }
 .player label { font-size: .875rem; color: var(--muted); }
-.player select {
+.player select, .target select {
   cursor: pointer;
   min-height: 44px;
   padding-inline: 10px 6px;
@@ -171,7 +176,7 @@ video { display: block; width: 100%; height: auto; max-height: 64svh; background
   border: 1px solid var(--muted);
   border-radius: 10px;
 }
-.player select:hover { background: var(--soft); }
+.player select:hover, .target select:hover { background: var(--soft); }
 .player span { display: block; margin-top: 3px; color: var(--muted); font-size: .875rem; }
 .caption span { text-wrap: pretty; line-height: 1.45; }
 .player button { border: 1px solid var(--line); flex-shrink: 0; }
@@ -244,6 +249,9 @@ app-camera { display: contents; }
   main { display: block; border-radius: 16px; }
   .direction { grid-template-columns: minmax(0, 1fr) 48px minmax(0, 1.4fr); }
   .direction label, .direction #camera-title, h2 { padding: 12px; font-size: .9rem; }
+  .target { padding: 8px 10px; }
+  .target h2 { padding: 0; }
+  .target select { margin-left: 0; font-size: .9rem; }
   .swap { width: 46px; padding: 6px; }
   .swap span { display: none; }
   .camera-input, .camera-results { padding: 16px; }
@@ -273,5 +281,5 @@ app-camera { display: contents; }
 }
 
 @media (pointer: coarse) {
-  button, .examples button, .player select { min-height: 48px; }
+  button, .examples button, .player select, .target select { min-height: 48px; }
 }

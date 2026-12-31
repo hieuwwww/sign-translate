@@ -62,20 +62,20 @@ def _records(raw: bytes) -> list[tuple]:
     return records
 
 
-def _index(records: list[tuple]) -> dict[str, list[dict]]:
+def _index(records: list[tuple], *, all_regions: bool = False) -> dict[str, list[dict]]:
     index = {}
     for code, word, description, tl, kind in sorted(records, key=lambda row: (not row[0].endswith('B'), row[0])):
-        if code.endswith(('N', 'T')):
+        if not all_regions and code.endswith(('N', 'T')):
             continue
         entry = dict(id=code, word=word, description=description, tl=tl, type=kind,
-                     region='B' if code.endswith('B') else None)
+                     region=code[-1] if code[-1] in 'BTN' else None)
         index.setdefault(key(word), []).append(entry)
     return index
 
 
-def load(root: Path) -> dict[str, list[dict]]:
+def load(root: Path, *, all_regions: bool = False) -> dict[str, list[dict]]:
     with (root / CACHE).open('rb') as f:
-        return _index(_records(f.read(MAX_BYTES + 1)))
+        return _index(_records(f.read(MAX_BYTES + 1)), all_regions=all_regions)
 
 
 def prepare(root: Path, source: Path | None = None) -> dict:

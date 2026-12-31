@@ -1,4 +1,4 @@
-"""Same-origin, read-only Vietnamese → Thái Nguyên preview service."""
+"""Same-origin, read-only Vietnamese ↔ VSL preview service."""
 
 import json
 import struct
@@ -9,7 +9,7 @@ from pathlib import Path
 from subprocess import TimeoutExpired
 from tempfile import TemporaryDirectory
 from threading import BoundedSemaphore
-from typing import Annotated
+from typing import Annotated, Literal
 
 import numpy as np
 from fastapi import Depends, FastAPI, Request, Response
@@ -23,6 +23,7 @@ from . import assets, catalog, compose, events, lexicon, motion, pairs, pose, qi
 class Translation(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     text: str = Field(min_length=1, max_length=500)
+    region: Literal['B', 'T', 'N'] = 'B'
 
 
 Point = Annotated[list[float], Field(min_length=3, max_length=3)]
@@ -40,8 +41,8 @@ class SignedSentence(Gesture):
     times: list[float] = Field(min_length=8, max_length=360)
 
 
-def error(status: int, code: str, message: str) -> JSONResponse:
-    return JSONResponse({'code': code, 'message': message}, status_code=status,
+def error(status: int, code: str, message: str, **details) -> JSONResponse:
+    return JSONResponse({'code': code, 'message': message, **details}, status_code=status,
                         headers={'Cache-Control': 'no-store'})
 
 
@@ -129,12 +130,16 @@ def dictionary_clips(root: Path, entries: dict) -> dict[str, Clip]:
 
 
 def compose_response(root: Path, text: str, entries: dict, media: dict, index: dict,
-                     analyze: vncorenlp.Analyze | None = None) -> Response:
-    result = compose.resolve(text, entries, media, index, analyze)
-    parts = result['parts']
+                     analyze: vncorenlp.Analyze | None = None, *, region: str = 'B') -> Response:
+    result = compose.resolve(text, entries, media, index, analyze, region=region)
     if result['missing']:
-        missing = ', '.join(dict.fromkeys(result['missing']))
-        return error(404, 'missing_parts', f'Chưa có mẫu để ghép: {missing}.')
+        missing = list(dict.fromkeys(result['missing']))
+        return error(404, 'missing_parts', f"Chưa có mẫu để ghép: {', '.join(missing)}.",
+                     missing=missing, words=result['words'], gloss=result['gloss'])
+    return render_parts(root, result['parts'], media, index, result['rule'])
+
+
+def render_parts(root: Path, parts: list[dict], media: dict, index: dict, rule: str) -> Response:
     too_long = 'Câu quá dài. Hãy chia thành các câu ngắn hơn.'
     if len(parts) > compose.MAX_PARTS:
         return error(422, 'too_long', too_long)
@@ -175,7 +180,17 @@ def compose_response(root: Path, text: str, entries: dict, media: dict, index: d
         credit.append('Từ điển QIPEDC · ' + qipedc.DICTIONARY)
     return pose_response(payload, dict(kind='composed', status='preview', frames=frames, fps=fps,
                                        signer=parts[0]['signer'] if same else '', labels=[p['label'] for p in parts],
-                                       parts=parts, rule=result['rule'], attribution=' '.join(credit)))
+                                       parts=parts, rule=rule, attribution=' '.join(credit)))
+
+
+def _regional_view(entries: dict, region: str) -> dict:
+    """Never offer an entry tagged with another region, even through X-VSL-Entry."""
+    view = {}
+    for key, group in entries.items():
+        selected = [e for e in group if e['region'] in {region, None}]
+        if selected:
+            view[key] = sorted(selected, key=lambda e: e['region'] is None)
+    return view
 
 
 def create_app(root: Path = Path('.vsl')) -> FastAPI:
@@ -186,17 +201,17 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
     except (OSError, ValueError):
         rows = []
     try:
-        entries = qipedc.load(root)
+        entries = qipedc.load(root, all_regions=True)
     except (OSError, ValueError):
         entries = None
     index = lexicon.load(root)
     singles = visign_clips(root, index)
     media = dictionary_clips(root, entries or {}) if rows else {}
-    candidates, values = motion.load(root, singles if rows else {}, media, entries or {})
+    northern = _regional_view(entries or {}, 'B')
+    candidates, values = motion.load(root, singles if rows else {}, media, northern)
     projection = events.project(values) if candidates else None
-    decoder = sentence.build(rows, candidates, values, entries or {}, media)
-    if entries:
-        entries = qipedc.with_aliases(entries)
+    decoder = sentence.build(rows, candidates, values, northern, media)
+    regions = {r: qipedc.with_aliases(northern if r == 'B' else _regional_view(entries or {}, r)) for r in 'BTN'}
     analyze = vncorenlp.load(root)
     try:
         contributions, videos = contributed_clips(root, rows)
@@ -265,7 +280,7 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
             return error(422, 'invalid_text', 'Hãy nhập một từ hoặc câu tiếng Việt.')
         if entries is None:
             return error(503, 'unavailable', 'Không tra được QIPEDC. Hãy chạy prepare-qipedc và khởi động lại API.')
-        matches = entries.get(qipedc.key(body.text), [])
+        matches = regions[body.region].get(qipedc.key(body.text), [])
         if request.headers.get('X-VSL-Playback') == 'compose':
             matches = [dict(e, paired=e['id'] in media) for e in matches]
         return JSONResponse({'source': 'QIPEDC', 'entries': matches}, headers={'Cache-Control': 'no-store'})
@@ -293,7 +308,7 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
         if not rows:
             return error(503, 'unavailable', 'Thiếu dữ liệu câu tiếng Việt. Hãy chuẩn bị lại bộ dữ liệu.')
 
-        extended = request.headers.get('X-VSL-Playback') == 'compose'
+        extended = request.headers.get('X-VSL-Playback') == 'compose' or 'region' in body.model_fields_set
         selected = request.headers.get('X-VSL-Entry') if extended else None
         match = catalog.resolve(rows, body.text.replace('_', ' ') if extended else body.text)
         status = match['status']
@@ -309,28 +324,33 @@ def create_app(root: Path = Path('.vsl')) -> FastAPI:
             matches = contributions.get(catalog.key(body.text), [])
             if len(matches) > 1:
                 return error(409, 'ambiguous', 'Có nhiều bản quay đã duyệt cần đối chiếu.')
-            if matches and not selected:
+            if matches and not selected and body.region == 'B':
                 record, = matches
                 with workers:
                     return videos[record['review_key']].respond(dict(
                         kind='continuous', status='approved', region=record['region'], ids=[record['id']],
                         signer=record['signer'], labels=[record['text']], attribution=record['source']))
-        if extended and (status == 'not_found' or selected):
-            if entries is None:
+        if extended and (status == 'not_found' or selected or body.region != 'B'):
+            if entries is None and (status == 'not_found' or selected):
                 return error(503, 'unavailable', 'Không tra được QIPEDC. Hãy chạy prepare-qipedc và khởi động lại API.')
-            group = entries.get(qipedc.key(body.text), [])
-            if group or selected:
-                if selected:
-                    group = [e for e in group if e['id'] == selected]
-                entry = compose.variant(body.text.strip().rstrip('.').strip(), group, media)
-                if not entry:
-                    return error(404, 'not_found', 'Chưa có pose cho mục từ này.')
+            view = regions[body.region]
+            group = view.get(qipedc.key(body.text), [])
+            if selected:
+                group = [e for e in group if e['id'] == selected]
+            entry = compose.variant(body.text.strip().rstrip('.').strip(), group, media, body.region)
+            if entry:
                 with workers:
                     return media[entry['id']].respond(dict(
                         kind='dictionary', status='preview', entry=entry['id'], region=entry['region'],
                         signer='', labels=[entry['word']], attribution='Từ điển QIPEDC · ' + qipedc.DICTIONARY))
-            with workers:
-                return compose_response(root, body.text, entries, media, index, analyze)
+            if selected or (group and status == 'not_found'):
+                return error(404, 'not_found', 'Chưa có pose cho mục từ này.')
+            if status == 'not_found':
+                with workers:
+                    return compose_response(root, body.text, view, media, index, analyze, region=body.region)
+            if parts := compose.regional_sequence(match, view, media, body.region):
+                with workers:
+                    return render_parts(root, parts, media, index, 'literal')
         if status == 'not_found':
             return error(404, status, 'Chưa có mẫu cho nội dung này. Hãy thử một câu mẫu hoặc một từ.')
         signer = match['signer']
